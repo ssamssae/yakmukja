@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/renewal_theme.dart';
 
-/// 검은 둥근 탭바. 가운데 초록 버튼은 약 등록이다.
+/// 흰 아래 탭바(약 목록 · 약 등록 · 설정). 가운데 「약 등록」은 등록 화면을 연다.
+/// 검은 떠 있는 바를 바꿨다. (T-261130-006)
 class RenewalDock extends StatelessWidget {
   const RenewalDock({super.key, required this.index, this.onTap});
 
@@ -11,69 +12,51 @@ class RenewalDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 0, 28, 10),
-      child: Container(
-        // 글자가 커지면 칸이 함께 커진다. 보통 글자에서는 최소 66을 유지한다.
-        // (T-261111-042)
-        constraints: const BoxConstraints(minHeight: 66),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: RenewalColors.ink,
-          borderRadius: BorderRadius.circular(RenewalRadius.dock),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x40191F28),
-              blurRadius: 28,
-              offset: Offset(0, 12),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: _DockItem(
-                icon: Icons.medication_rounded,
-                label: '약목록',
-                selected: index == 0,
-                onTap: onTap == null ? null : () => onTap!(0),
-              ),
-            ),
-            GestureDetector(
-              onTap: onTap == null ? null : () => onTap!(1),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 46),
-                padding: const EdgeInsets.fromLTRB(14, 0, 18, 0),
-                decoration: BoxDecoration(
-                  color: RenewalColors.green,
-                  borderRadius: BorderRadius.circular(23),
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: RenewalColors.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        // 홈 막대가 없는 기기에서도 글자가 바닥에 붙지 않게 한다.
+        minimum: const EdgeInsets.only(bottom: 6),
+        child: ConstrainedBox(
+          // 글자가 커지면 칸이 함께 커진다. 보통 글자에서는 위 선(1)과 함께 50을
+          // 유지한다. (T-261111-042)
+          constraints: const BoxConstraints(minHeight: 49),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 7, 28, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _DockItem(
+                    icon: Icons.article_rounded,
+                    label: '약 목록',
+                    selected: index == 0,
+                    onTap: onTap == null ? null : () => onTap!(0),
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.add_rounded,
-                      size: 22,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '약등록',
-                      style: renewalStyle(15, FontWeight.w700, Colors.white),
-                    ),
-                  ],
+                Expanded(
+                  child: _DockItem(
+                    icon: Icons.add_circle_rounded,
+                    label: '약 등록',
+                    selected: false,
+                    onTap: onTap == null ? null : () => onTap!(1),
+                  ),
                 ),
-              ),
+                Expanded(
+                  child: _DockItem(
+                    icon: Icons.settings_rounded,
+                    label: '설정',
+                    selected: index == 2,
+                    onTap: onTap == null ? null : () => onTap!(2),
+                  ),
+                ),
+              ],
             ),
-            Expanded(
-              child: _DockItem(
-                icon: Icons.settings_rounded,
-                label: '설정',
-                selected: index == 2,
-                onTap: onTap == null ? null : () => onTap!(2),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -95,20 +78,19 @@ class _DockItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? Colors.white : RenewalColors.dockMuted;
+    final color = selected ? RenewalColors.ink : RenewalColors.hush;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 24, color: color),
-          const SizedBox(height: 3),
+          const SizedBox(height: 4),
           Text(
             label,
             textAlign: TextAlign.center,
-            style: renewalStyle(11.5, FontWeight.w700, color, spacing: -0.2),
+            style: renewalStyle(11, FontWeight.w600, color, spacing: -0.2),
           ),
         ],
       ),

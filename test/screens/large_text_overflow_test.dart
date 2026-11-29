@@ -65,12 +65,13 @@ void main() {
 
           expect(takeErrors(tester), isEmpty);
           final bar = tester.getRect(dockBar());
+          // 흰 탭바(T-261130-006): 보통 글자에서 50 + 아래 여백 6.
           if (scale == 1) {
-            expect(bar.height, 66);
+            expect(bar.height, 56);
           } else {
-            expect(bar.height, greaterThanOrEqualTo(66));
+            expect(bar.height, greaterThanOrEqualTo(56));
           }
-          for (final label in ['약목록', '약등록', '설정']) {
+          for (final label in ['약 목록', '약 등록', '설정']) {
             expect(find.text(label), findsOneWidget);
             final rect = tester.getRect(find.text(label));
             expect(
@@ -114,8 +115,11 @@ void main() {
 
           expect(takeErrors(tester), isEmpty);
 
+          // 복용량은 「선택」 묶음 카드의 한 줄이다(T-261130-006). 줄 이름·값과
+          // 묶음 이름이 칸 안에 있고, 보통 글자에서 이름과 「고르기」가 한 줄이다.
           final title = tester.getRect(find.text('복용량'));
-          final hint = tester.getRect(find.text('(선택)').first);
+          final pick = tester.getRect(find.text('고르기'));
+          final group = tester.getRect(find.text('선택'));
           final card = tester.getRect(
             find
                 .ancestor(
@@ -126,10 +130,13 @@ void main() {
           );
           expect(title.left, greaterThanOrEqualTo(card.left - 0.1));
           expect(title.right, lessThanOrEqualTo(card.right + 0.1));
-          expect(hint.left, greaterThanOrEqualTo(card.left - 0.1));
-          expect(hint.right, lessThanOrEqualTo(card.right + 0.1));
+          expect(pick.left, greaterThanOrEqualTo(card.left - 0.1));
+          expect(pick.right, lessThanOrEqualTo(card.right + 0.1));
+          expect(group.left, greaterThanOrEqualTo(card.left - 0.1));
+          expect(group.right, lessThanOrEqualTo(card.right + 0.1));
+          expect(group.bottom, lessThanOrEqualTo(card.top + 0.1));
           if (scale == 1) {
-            expect((title.center.dy - hint.center.dy).abs(), lessThan(2));
+            expect((title.center.dy - pick.center.dy).abs(), lessThan(2));
           }
 
           for (final label in ['월', '화', '수', '목', '금', '토', '일']) {
@@ -182,10 +189,11 @@ void main() {
           expect(saveRect.bottom, lessThanOrEqualTo(button.bottom + 0.1));
           expect(saveRect.left, greaterThanOrEqualTo(button.left - 0.1));
           expect(saveRect.right, lessThanOrEqualTo(button.right + 0.1));
+          // 아래 고정 저장 단추 = 높이 56 (T-261130-006, 종전 60).
           if (scale == 1) {
-            expect(button.height, 60);
+            expect(button.height, 56);
           } else {
-            expect(button.height, greaterThanOrEqualTo(60));
+            expect(button.height, greaterThanOrEqualTo(56));
           }
         });
       }

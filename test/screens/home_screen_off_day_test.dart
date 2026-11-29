@@ -80,7 +80,7 @@ void main() {
     );
     await pumpHome(tester);
 
-    expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
     expect(find.text('오늘 쉬는 약'), findsOneWidget);
     expect(find.text('주사'), findsOneWidget);
     expect(find.text('월·수·금 · 아침 8:00, 저녁 9:00'), findsOneWidget);
@@ -100,7 +100,7 @@ void main() {
     await box.add(med('혈압약'));
     await pumpHome(tester);
 
-    expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
     expect(find.text('오늘 쉬는 약'), findsNothing);
   });
 

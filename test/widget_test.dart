@@ -14,8 +14,8 @@ void main() {
     await tester.pumpWidget(buildSubject());
 
     expect(find.text('약 등록'), findsOneWidget);
-    expect(find.text('복용량 추가하기'), findsOneWidget);
-    expect(find.text('복용 시간 추가하기'), findsOneWidget);
+    expect(find.text('고르기'), findsOneWidget);
+    expect(find.text('+ 직접 추가'), findsOneWidget);
     expect(find.text('매일 알림을 받아요'), findsOneWidget);
 
     for (final weekday in ['월', '화', '수', '목', '금', '토', '일']) {

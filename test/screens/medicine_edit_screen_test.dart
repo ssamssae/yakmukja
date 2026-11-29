@@ -11,10 +11,13 @@ void main() {
       MaterialApp(theme: AppTheme.light, home: const MedicineEditScreen()),
     );
 
-    expect(find.text('복용량 추가하기'), findsOneWidget);
-    expect(find.text('복용 시간 추가하기'), findsOneWidget);
+    // 복용량은 「선택」 카드의 「고르기 ›」, 복용 시간은 「+ 직접 추가」가 연다.
+    // (T-261130-006)
+    expect(find.text('고르기'), findsOneWidget);
+    expect(find.text('+ 직접 추가'), findsOneWidget);
 
-    await tester.tap(find.text('복용량 추가하기'));
+    await tester.ensureVisible(find.text('고르기'));
+    await tester.tap(find.text('고르기'));
     await tester.pumpAndSettle();
 
     expect(find.text('복용량 선택'), findsOneWidget);

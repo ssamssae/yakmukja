@@ -73,12 +73,14 @@ void main() {
     final medicine = await addMedicine('1알');
     await pumpEdit(tester, medicine: medicine);
 
-    await tester.tap(
-      find.descendant(
-        of: find.widgetWithText(Chip, '1알'),
-        matching: find.byIcon(Icons.close_rounded),
-      ),
+    final clear = find.descendant(
+      of: find.widgetWithText(Chip, '1알'),
+      matching: find.byIcon(Icons.close_rounded),
     );
+    // 복용량은 아래 「선택」 카드에 있다. 저장 단추에 가리지 않게 올린 뒤 누른다.
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
     await tester.pumpAndSettle();
     await tester.tap(find.text('저장'));
     await tester.pumpAndSettle();
@@ -87,22 +89,27 @@ void main() {
     expect(medicine.dosage, '');
   });
 
-  testWidgets('복용량 칸 제목 옆에 선택 사항 표시가 있다', (tester) async {
+  testWidgets('복용량은 「선택」 묶음 카드에 있다 — 선택 사항 표시', (tester) async {
     await pumpEdit(tester);
 
-    // 「(선택)」은 다른 칸(메모)에도 붙는다. 복용량 제목과 같은 줄의 것을 본다.
-    final titleRow = find
-        .ancestor(of: find.text('복용량'), matching: find.byType(Row))
+    // 복용량은 끝나는 날·메모와 함께 「선택」 이름 바로 아래 카드에 있다.
+    // (T-261130-006 — 종전에는 제목 옆 「(선택)」)
+    final card = find
+        .ancestor(of: find.text('복용량'), matching: find.byType(DecoratedBox))
         .first;
+    final group = tester.getRect(find.text('선택'));
+    expect(group.bottom, lessThanOrEqualTo(tester.getRect(card).top));
+    expect(tester.getRect(card).top - group.bottom, lessThan(16));
     expect(
-      find.descendant(of: titleRow, matching: find.text('(선택)')),
+      find.descendant(of: card, matching: find.text('끝나는 날')),
       findsOneWidget,
     );
   });
 
   testWidgets('단위 휠에서 「포」를 고르면 「1포」가 된다', (tester) async {
     await pumpEdit(tester);
-    await tester.tap(find.text('복용량 추가하기'));
+    await tester.ensureVisible(find.text('고르기'));
+    await tester.tap(find.text('고르기'));
     await tester.pumpAndSettle();
 
     await spin(
@@ -119,7 +126,8 @@ void main() {
 
   testWidgets('물약처럼 양이 큰 것도 고를 수 있다 — 「15ml」', (tester) async {
     await pumpEdit(tester);
-    await tester.tap(find.text('복용량 추가하기'));
+    await tester.ensureVisible(find.text('고르기'));
+    await tester.tap(find.text('고르기'));
     await tester.pumpAndSettle();
 
     await spin(
@@ -144,8 +152,9 @@ void main() {
     final medicine = await addMedicine('5ml');
     await pumpEdit(tester, medicine: medicine);
 
-    // 복용량 칸의 「+ 추가」(첫 번째)가 선택 창을 연다.
-    await tester.tap(find.text('추가').first);
+    // 복용량 줄을 누르면 선택 창이 열린다.
+    await tester.ensureVisible(find.text('복용량'));
+    await tester.tap(find.text('복용량'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('확인'));
     await tester.pumpAndSettle();
@@ -155,7 +164,8 @@ void main() {
 
   testWidgets('종전 기본값은 그대로다 — 아무것도 돌리지 않고 확인하면 「1알」', (tester) async {
     await pumpEdit(tester);
-    await tester.tap(find.text('복용량 추가하기'));
+    await tester.ensureVisible(find.text('고르기'));
+    await tester.tap(find.text('고르기'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('확인'));

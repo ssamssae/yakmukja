@@ -204,7 +204,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('설정된 시간에 푸시 알림이 발송됩니다'), findsNothing);
+    expect(find.text('설정된 시간에 푸시 알림이 발송돼요'), findsNothing);
     expect(find.text('알림이 꺼져 있어요. 홈에서 알림을 켜 주세요'), findsOneWidget);
     // 요일 안내도 알림을 받는다고 말하지 않는다.
     expect(find.text('매일 알림을 받아요'), findsNothing);
@@ -222,7 +222,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('설정된 시간에 푸시 알림이 발송됩니다'), findsOneWidget);
+    expect(find.text('설정된 시간에 푸시 알림이 발송돼요'), findsOneWidget);
     expect(find.text('매일 알림을 받아요'), findsOneWidget);
 
     NotificationService.enabled.value = false;

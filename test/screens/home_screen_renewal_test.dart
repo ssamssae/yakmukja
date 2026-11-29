@@ -88,7 +88,9 @@ void main() {
     await _pumpHome(tester, _todayAt(8, 10));
 
     expect(find.text('아직 등록된 약이 없어요'), findsOneWidget);
-    expect(find.text('아래 + 약등록을 눌러\n약을 추가해 보세요'), findsOneWidget);
+    expect(find.text('첫 약을 등록해 보세요'), findsOneWidget);
+    expect(find.text('이름과 먹는 시간만 정하면\n그 시간에 알림을 보내드려요'), findsOneWidget);
+    expect(find.text('약 등록하기'), findsOneWidget);
     expect(find.byKey(const Key('home-empty')), findsOneWidget);
     expect(find.byKey(const Key('home-take-button')), findsNothing);
     expect(find.byKey(const Key('home-all-done')), findsNothing);
@@ -128,11 +130,11 @@ void main() {
     ]);
     await _pumpHome(tester, _todayAt(8, 10));
 
-    expect(find.text('오늘 1/3 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 3번 중 1번 먹었어요'), findsOneWidget);
     expect(find.text('20분 남음'), findsOneWidget);
     expect(find.text('아침 8:30'), findsOneWidget);
     final nextName = tester.widget<Text>(find.text('오메가3'));
-    expect(nextName.style?.fontSize, 40);
+    expect(nextName.style?.fontSize, 28);
     expect(find.text('오늘 나머지'), findsOneWidget);
     expect(find.byIcon(Icons.block), findsNothing);
 
@@ -143,7 +145,7 @@ void main() {
       medicineBoxName,
     ).values.firstWhere((medicine) => medicine.name == '오메가3');
     expect(omega.isTaken(omega.times.single), isTrue);
-    expect(find.text('오늘 2/3 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 3번 중 2번 먹었어요'), findsOneWidget);
     expect(find.text('저녁 9:30'), findsWidgets);
   });
 
@@ -170,9 +172,9 @@ void main() {
     await _pumpHome(tester, _todayAt(20, 0));
 
     final nextName = tester.widget<Text>(find.text('저녁약'));
-    expect(nextName.style?.fontSize, 40);
+    expect(nextName.style?.fontSize, 28);
     final missed = tester.widget<Text>(find.text('아침약'));
-    expect(missed.style?.fontSize, 16);
+    expect(missed.style?.fontSize, 17);
     expect(find.text('1시간 30분 남음'), findsOneWidget);
   });
 
@@ -204,7 +206,7 @@ void main() {
     expect(find.text('오늘 약을 다 먹었어요'), findsOneWidget);
     expect(find.byKey(const Key('home-all-done')), findsOneWidget);
     expect(find.byKey(const Key('home-take-button')), findsNothing);
-    expect(find.text('오늘 2/2 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 2번 중 2번 먹었어요'), findsOneWidget);
     expect(find.bySemanticsLabel('비타민D 아침 8:00 복용 완료 취소'), findsOneWidget);
 
     await tester.tap(find.byType(RenewalCheck).first);

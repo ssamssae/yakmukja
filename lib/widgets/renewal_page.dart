@@ -2,62 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../theme/renewal_theme.dart';
 
-/// 민트 머리. 홈·약 등록과 같은 그라데이션이다.
+/// 페이지 머리 바탕. 토스톤은 그라데이션 없이 회색 바탕 그대로다. (T-261130-006)
 class RenewalBackdrop extends StatelessWidget {
   const RenewalBackdrop({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                RenewalColors.mintTop,
-                RenewalColors.mintMid,
-                RenewalColors.page,
-              ],
-              stops: [0, 0.55, 1],
-            ),
-          ),
-        ),
-        Positioned(
-          top: -140,
-          right: -110,
-          child: _Blob(size: 360, color: RenewalColors.blobRight),
-        ),
-        Positioned(
-          top: 70,
-          left: -150,
-          child: _Blob(size: 320, color: RenewalColors.blobLeft),
-        ),
-      ],
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size, required this.color});
-
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color.withValues(alpha: 0.85), color.withValues(alpha: 0)],
-        ),
-      ),
-    );
+    return const ColoredBox(color: RenewalColors.page);
   }
 }
 
