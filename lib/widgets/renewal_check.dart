@@ -3,16 +3,16 @@ import 'package:flutter/material.dart';
 import '../theme/renewal_theme.dart';
 
 /// 둥근 복용 체크. 기록은 호출하는 쪽이 기존 저장 함수로 한다.
+/// 안 먹음 = 회색 동그라미에 흰 체크, 먹음 = 초록 동그라미에 흰 체크. (T-261130-006)
 class RenewalCheck extends StatelessWidget {
   const RenewalCheck({
     super.key,
     required this.taken,
-    this.size = 40,
+    this.size = 28,
     this.onFill = RenewalColors.green,
     this.onMark = Colors.white,
-    this.offFill = Colors.white,
-    this.offBorder = RenewalColors.ring,
-    this.offMark = RenewalColors.ring,
+    this.offFill = RenewalColors.line,
+    this.offMark = Colors.white,
     this.onTap,
   });
 
@@ -21,7 +21,6 @@ class RenewalCheck extends StatelessWidget {
   final Color onFill;
   final Color onMark;
   final Color offFill;
-  final Color offBorder;
   final Color offMark;
   final VoidCallback? onTap;
 
@@ -37,9 +36,6 @@ class RenewalCheck extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: taken ? onFill : offFill,
-          border: taken
-              ? null
-              : Border.all(color: offBorder, width: size >= 36 ? 2 : 1.6),
         ),
         child: Icon(
           Icons.check_rounded,

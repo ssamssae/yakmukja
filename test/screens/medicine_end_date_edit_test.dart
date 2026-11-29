@@ -74,7 +74,7 @@ void main() {
 
     expect(find.text('끝나는 날'), findsOneWidget);
     expect(find.text('정하지 않음'), findsOneWidget);
-    expect(find.text('정하지 않으면 계속 먹는 약이에요.'), findsOneWidget);
+    expect(find.text('정하지 않으면 계속 먹는 약이에요'), findsOneWidget);
     expect(find.byKey(const Key('end-date-clear')), findsNothing);
   });
 
@@ -92,7 +92,8 @@ void main() {
     expect(find.text('끝나는 날'), findsWidgets);
     await tester.tap(find.text('${target.day}').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('선택'));
+    // 등록 화면에도 「선택」 묶음 이름이 있어 달력의 단추를 집어 누른다.
+    await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
 
     expect(find.text(labelOf(target)), findsOneWidget);
@@ -138,7 +139,8 @@ void main() {
     await tester.tap(find.byKey(const Key('end-date-field')));
     await tester.pumpAndSettle();
     // 지난 날을 첫날로 열 수 있어야 한다. 고르지 못한 날이면 여기서 예외가 난다.
-    await tester.tap(find.text('선택'));
+    // 등록 화면에도 「선택」 묶음 이름이 있어 달력의 단추를 집어 누른다.
+    await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('저장'));
@@ -186,7 +188,8 @@ void main() {
     expect(find.text('2026년 12월'), findsOneWidget);
     await tester.tap(find.text('${target.day}'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('선택'));
+    // 등록 화면에도 「선택」 묶음 이름이 있어 달력의 단추를 집어 누른다.
+    await tester.tap(find.widgetWithText(TextButton, '선택'));
     await tester.pumpAndSettle();
 
     expect(find.text(labelOf(target)), findsOneWidget);

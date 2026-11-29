@@ -94,15 +94,15 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
 
-    final title = tester.widget<Text>(find.text('오늘 1/2 먹었어요'));
+    final title = tester.widget<Text>(find.text('오늘 2번 중 1번 먹었어요'));
     expect(title.style?.fontFamily, 'Pretendard');
     expect(title.style?.color, AppColors.textStrong);
-    expect(title.style?.fontWeight, FontWeight.w800);
+    expect(title.style?.fontWeight, FontWeight.w700);
     expect(title.style?.fontSize, 24);
 
     final when = tester.widget<Text>(find.text('아침 8:00'));
     expect(when.style?.fontFamily, 'Pretendard');
-    expect(when.style?.color, AppColors.textBody);
+    expect(when.style?.color, AppColors.textFaint);
 
     final badge = tester.widget<Text>(find.text('다음 약'));
     expect(badge.style?.fontFamily, 'Pretendard');

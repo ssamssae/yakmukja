@@ -319,7 +319,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('설정'));
     await tester.pump();
-    await tester.tap(find.text('약목록'));
+    await tester.tap(find.text('약 목록'));
     await tester.pump();
     await waitForAsk(tester);
 

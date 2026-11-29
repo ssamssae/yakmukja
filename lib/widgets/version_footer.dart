@@ -16,10 +16,10 @@ class VersionFooter extends StatelessWidget {
         final version = snapshot.data?.version ?? '';
         final label = version.isEmpty ? '마이너스베타스튜디오' : 'v$version · 마이너스베타스튜디오';
         return Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 6),
+          padding: const EdgeInsets.only(top: 2, bottom: 8),
           child: Text(
             label,
-            style: renewalStyle(12, FontWeight.w600, RenewalColors.faint),
+            style: renewalStyle(12, FontWeight.w600, RenewalColors.hush),
           ),
         );
       },

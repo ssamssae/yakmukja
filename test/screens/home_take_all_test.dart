@@ -129,7 +129,7 @@ void main() {
     expect(taken(b), isTrue);
     expect(taken(c), isTrue);
     expect(taken(later), isFalse);
-    expect(find.text('오늘 3/4 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 4번 중 3번 먹었어요'), findsOneWidget);
     // 다음 차례(저녁 약)로 넘어가면 단추는 사라진다.
     expect(find.byKey(takeAll), findsNothing);
   });
@@ -357,7 +357,7 @@ void main() {
     // 안내가 바닥 메뉴를 덮지 않는다.
     expect(
       tester.getRect(find.byType(SnackBar)).bottom,
-      lessThanOrEqualTo(tester.getRect(find.text('약목록')).top),
+      lessThanOrEqualTo(tester.getRect(find.text('약 목록')).top),
     );
 
     await tester.pump(const Duration(seconds: 8));

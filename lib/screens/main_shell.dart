@@ -8,9 +8,9 @@ import 'home_screen.dart';
 import 'medicine_edit_screen.dart';
 import 'settings_screen.dart';
 
-/// 앱 쉘 — 검은 둥근 탭바(약목록 / 약등록 / 설정)가 모든 화면에서 상시 유지된다.
-/// 약목록·설정은 IndexedStack 으로 전환하고, 약등록은 등록 폼을 push 한다.
-/// (T-260614-12, 우상단 설정 아이콘·떠있는 약등록 FAB 제거)
+/// 앱 쉘 — 흰 아래 탭바(약 목록 / 약 등록 / 설정)가 모든 화면에서 상시 유지된다.
+/// 약 목록·설정은 IndexedStack 으로 전환하고, 약 등록은 등록 폼을 push 한다.
+/// (T-260614-12, 우상단 설정 아이콘·떠있는 약등록 FAB 제거 · T-261130-006 흰 탭바)
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -45,18 +45,17 @@ class _MainShellState extends State<MainShell> {
         index: _navIndex == 2 ? 1 : 0,
         children: const [HomeScreen(), SettingsScreen()],
       ),
+      // 버전 · 광고 자리는 회색 바탕에 두고, 흰 탭바가 홈 막대까지 덮는다.
+      // 탭바가 아래 안전 영역을 스스로 채운다. (T-261130-006)
       bottomNavigationBar: ColoredBox(
         color: RenewalColors.page,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const VersionFooter(),
-              const AdaptiveBanner(),
-              RenewalDock(index: _navIndex, onTap: _onTap),
-            ],
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const VersionFooter(),
+            const AdaptiveBanner(),
+            RenewalDock(index: _navIndex, onTap: _onTap),
+          ],
         ),
       ),
     );

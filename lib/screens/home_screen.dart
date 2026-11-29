@@ -8,9 +8,7 @@ import '../main.dart';
 import '../models/medicine.dart';
 import '../services/app_review_service.dart';
 import '../services/notification_service.dart';
-import '../theme/app_theme.dart';
 import '../theme/renewal_theme.dart';
-import '../widgets/pill_glyph.dart';
 import '../widgets/renewal_check.dart';
 import 'history_screen.dart';
 import 'medicine_edit_screen.dart';
@@ -383,115 +381,111 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final box = Hive.box<Medicine>(medicineBoxName);
+    // 토스톤 — 회색 바탕에 흰 카드만 둔다. 민트 그라데이션 머리는 뺐다. (T-261130-006)
     return Scaffold(
       backgroundColor: RenewalColors.page,
-      body: Stack(
-        children: [
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 500,
-            child: _MintHead(),
-          ),
-          ValueListenableBuilder<Box<Medicine>>(
-            valueListenable: box.listenable(),
-            builder: (context, box, _) {
-              final now = _now();
-              final entries = _todayEntries(box, now);
-              final offDay = _offDayMedicines(box, now);
-              final ended = _endedMedicines(box, now);
-              final nothingRegistered =
-                  entries.isEmpty && offDay.isEmpty && ended.isEmpty;
-              final nowMinute = now.hour * 60 + now.minute;
-              final nextIndex = pickNextDoseIndex([
-                for (final entry in entries)
-                  (minuteOfDay: entry.minuteOfDay, taken: entry.taken),
-              ], nowMinute);
-              final next = nextIndex == null ? null : entries[nextIndex];
-              final rest = [
-                for (var i = 0; i < entries.length; i++)
-                  if (i != nextIndex) entries[i],
-              ];
-              // 큰 카드의 약과 같은 시각에 아직 안 먹은 약(큰 카드의 약 포함).
-              // (T-261110-036)
-              final sameTime = next == null
-                  ? const <_Entry>[]
-                  : [
-                      for (final entry in entries)
-                        if (!entry.taken &&
-                            entry.minuteOfDay == next.minuteOfDay)
-                          entry,
-                    ];
-              final takenCount = entries.where((entry) => entry.taken).length;
-              // 기기에서 알림이 꺼져 있는데 알려 줄 약이 있다. (T-261110-026)
-              final notificationsOff =
-                  NotificationService.enabled.value == false;
-              final warnNotificationsOff =
-                  notificationsOff && (entries.isNotEmpty || offDay.isNotEmpty);
-              return ListView(
-                physics: nothingRegistered
-                    ? const NeverScrollableScrollPhysics()
-                    : null,
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  MediaQuery.paddingOf(context).top + 12,
-                  20,
-                  28,
+      body: ValueListenableBuilder<Box<Medicine>>(
+        valueListenable: box.listenable(),
+        builder: (context, box, _) {
+          final now = _now();
+          final entries = _todayEntries(box, now);
+          final offDay = _offDayMedicines(box, now);
+          final ended = _endedMedicines(box, now);
+          final nothingRegistered =
+              entries.isEmpty && offDay.isEmpty && ended.isEmpty;
+          final nowMinute = now.hour * 60 + now.minute;
+          final nextIndex = pickNextDoseIndex([
+            for (final entry in entries)
+              (minuteOfDay: entry.minuteOfDay, taken: entry.taken),
+          ], nowMinute);
+          final next = nextIndex == null ? null : entries[nextIndex];
+          final rest = [
+            for (var i = 0; i < entries.length; i++)
+              if (i != nextIndex) entries[i],
+          ];
+          // 큰 카드의 약과 같은 시각에 아직 안 먹은 약(큰 카드의 약 포함).
+          // (T-261110-036)
+          final sameTime = next == null
+              ? const <_Entry>[]
+              : [
+                  for (final entry in entries)
+                    if (!entry.taken && entry.minuteOfDay == next.minuteOfDay)
+                      entry,
+                ];
+          final takenCount = entries.where((entry) => entry.taken).length;
+          // 기기에서 알림이 꺼져 있는데 알려 줄 약이 있다. (T-261110-026)
+          final notificationsOff = NotificationService.enabled.value == false;
+          final warnNotificationsOff =
+              notificationsOff && (entries.isNotEmpty || offDay.isNotEmpty);
+          return ListView(
+            physics: nothingRegistered
+                ? const NeverScrollableScrollPhysics()
+                : null,
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.paddingOf(context).top + 14,
+              20,
+              28,
+            ),
+            children: [
+              _Head(
+                dateLabel: _dateLabel(now),
+                taken: takenCount,
+                total: entries.length,
+                offDayOnly: entries.isEmpty && !nothingRegistered,
+                onOpenHistory: _openHistory,
+              ),
+              if (warnNotificationsOff) ...[
+                const SizedBox(height: 16),
+                _NotificationOffCard(onEnable: _enableNotifications),
+              ],
+              const SizedBox(height: 22),
+              if (nothingRegistered)
+                _EmptyState(onRegister: _openRegister)
+              else if (entries.isEmpty)
+                const _EmptyState.offDay()
+              else if (next == null)
+                const _AllDoneCard()
+              else
+                _NowCard(
+                  entry: next,
+                  sameTime: sameTime,
+                  nowMinute: nowMinute,
+                  notificationsOff: notificationsOff,
+                  onTake: () => _takeOne(next),
+                  onTakeAll: () => _takeAll(sameTime, next.when),
                 ),
-                children: [
-                  _Head(
-                    dateLabel: _dateLabel(now),
-                    taken: takenCount,
-                    total: entries.length,
-                    offDayOnly: entries.isEmpty && !nothingRegistered,
-                    onOpenHistory: _openHistory,
-                  ),
-                  if (warnNotificationsOff) ...[
-                    const SizedBox(height: 16),
-                    _NotificationOffCard(onEnable: _enableNotifications),
-                  ],
-                  const SizedBox(height: 22),
-                  if (nothingRegistered)
-                    const _EmptyState()
-                  else if (entries.isEmpty)
-                    const _EmptyState.offDay()
-                  else if (next == null)
-                    const _AllDoneCard()
-                  else
-                    _NowCard(
-                      entry: next,
-                      sameTime: sameTime,
-                      nowMinute: nowMinute,
-                      notificationsOff: notificationsOff,
-                      onTake: () => _takeOne(next),
-                      onTakeAll: () => _takeAll(sameTime, next.when),
-                    ),
-                  if (rest.isNotEmpty) ...[
-                    const SizedBox(height: 30),
-                    _RestHeader(count: rest.length),
-                    const SizedBox(height: 12),
-                    _RestList(entries: rest, nowMinute: nowMinute),
-                  ],
-                  if (offDay.isNotEmpty) ...[
-                    const SizedBox(height: 30),
-                    _RestHeader(title: '오늘 쉬는 약', count: offDay.length),
-                    const SizedBox(height: 12),
-                    _OffDayList(medicines: offDay),
-                  ],
-                  if (ended.isNotEmpty) ...[
-                    const SizedBox(height: 30),
-                    _RestHeader(title: '끝난 약', count: ended.length),
-                    const SizedBox(height: 12),
-                    _OffDayList(medicines: ended),
-                  ],
-                ],
-              );
-            },
-          ),
-        ],
+              if (rest.isNotEmpty) ...[
+                const SizedBox(height: 26),
+                _RestHeader(count: rest.length),
+                const SizedBox(height: 10),
+                _RestList(entries: rest, nowMinute: nowMinute),
+              ],
+              if (offDay.isNotEmpty) ...[
+                const SizedBox(height: 26),
+                _RestHeader(title: '오늘 쉬는 약', count: offDay.length),
+                const SizedBox(height: 10),
+                _OffDayList(medicines: offDay),
+              ],
+              if (ended.isNotEmpty) ...[
+                const SizedBox(height: 26),
+                _RestHeader(title: '끝난 약', count: ended.length),
+                const SizedBox(height: 10),
+                _OffDayList(medicines: ended),
+              ],
+            ],
+          );
+        },
       ),
     );
+  }
+
+  /// 빈 화면의 「약 등록하기」. 아래 탭바의 「약 등록」과 같은 등록 화면을 연다.
+  /// (T-261130-006)
+  void _openRegister() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const MedicineEditScreen()));
   }
 
   /// 머리말을 누르면 지난 기록을 연다. 홈의 시계를 그대로 넘긴다. (T-261110-039)
@@ -560,64 +554,6 @@ class _Entry {
       '${homePeriodLabel(time.hour)} ${homeClockLabel(time.hour, time.minute)}';
 }
 
-class _MintHead extends StatelessWidget {
-  const _MintHead();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                RenewalColors.mintTop,
-                RenewalColors.mintMid,
-                RenewalColors.page,
-              ],
-              stops: [0, 0.55, 1],
-            ),
-          ),
-        ),
-        Positioned(
-          top: -140,
-          right: -110,
-          child: _Blob(size: 360, color: RenewalColors.blobRight),
-        ),
-        Positioned(
-          top: 70,
-          left: -150,
-          child: _Blob(size: 320, color: RenewalColors.blobLeft),
-        ),
-      ],
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size, required this.color});
-
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color.withValues(alpha: 0.85), color.withValues(alpha: 0)],
-        ),
-      ),
-    );
-  }
-}
-
 class _Head extends StatelessWidget {
   const _Head({
     required this.dateLabel,
@@ -640,11 +576,18 @@ class _Head extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = total > 0
-        ? '오늘 $taken/$total 먹었어요'
+        ? '오늘 $total번 중 $taken번 먹었어요'
         : offDayOnly
         ? '오늘은 먹을 약이 없어요'
         : '아직 등록된 약이 없어요';
-    // 머리말 전체가 「지난 기록」으로 가는 단추다. 날짜 옆 화살표가 그 표시다.
+    final titleStyle = renewalStyle(
+      24,
+      FontWeight.w700,
+      RenewalColors.ink,
+      height: 1.35,
+    );
+    // 머리말 전체가 「지난 기록」으로 가는 단추다. 오른쪽 「지난 기록 ›」이 그 표시다.
+    // (T-261110-039, T-261130-006)
     return Semantics(
       key: const Key('home-history-link'),
       container: true,
@@ -657,50 +600,60 @@ class _Head extends StatelessWidget {
           onTap: onOpenHistory,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              dateLabel,
-                              style: renewalStyle(
-                                14,
-                                FontWeight.w600,
-                                RenewalColors.date,
-                              ),
-                            ),
-                          ),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: RenewalColors.date,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        title,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        dateLabel,
                         style: renewalStyle(
-                          24,
-                          FontWeight.w800,
-                          RenewalColors.ink,
+                          15,
+                          FontWeight.w600,
+                          RenewalColors.body,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '지난 기록',
+                      style: renewalStyle(
+                        14,
+                        FontWeight.w600,
+                        RenewalColors.faint,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: RenewalColors.faint,
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 6),
                 if (total > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10, left: 12),
-                    child: _ProgressBars(taken: taken, total: total),
-                  ),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: '오늘 $total번 중 '),
+                        TextSpan(
+                          text: '$taken번',
+                          style: const TextStyle(
+                            color: RenewalColors.greenDeep,
+                          ),
+                        ),
+                        const TextSpan(text: ' 먹었어요'),
+                      ],
+                    ),
+                    style: titleStyle,
+                  )
+                else
+                  Text(title, style: titleStyle),
+                if (total > 0) ...[
+                  const SizedBox(height: 14),
+                  _ProgressBars(taken: taken, total: total),
+                ],
               ],
             ),
           ),
@@ -710,6 +663,7 @@ class _Head extends StatelessWidget {
   }
 }
 
+/// 오늘 먹을 칸 수만큼 나눈 진행 막대. 화면 너비를 다 쓴다. (T-261130-006)
 class _ProgressBars extends StatelessWidget {
   const _ProgressBars({required this.taken, required this.total});
 
@@ -718,32 +672,20 @@ class _ProgressBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final natural = 22.0 * total + 4.0 * (total - 1);
-    if (natural <= 120) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [for (var i = 0; i < total; i++) _bar(i, width: 22)],
-      );
-    }
-    return SizedBox(
-      width: 120,
-      child: Row(
-        children: [for (var i = 0; i < total; i++) Expanded(child: _bar(i))],
-      ),
-    );
-  }
-
-  Widget _bar(int index, {double? width}) {
-    return Container(
-      width: width,
-      height: 8,
-      margin: EdgeInsets.only(left: index == 0 ? 0 : 4),
-      decoration: BoxDecoration(
-        color: index < taken
-            ? RenewalColors.green
-            : Colors.white.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(4),
-      ),
+    return Row(
+      children: [
+        for (var i = 0; i < total; i++)
+          Expanded(
+            child: Container(
+              height: 6,
+              margin: EdgeInsets.only(left: i == 0 ? 0 : 4),
+              decoration: BoxDecoration(
+                color: i < taken ? RenewalColors.green : RenewalColors.line,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -777,29 +719,25 @@ class _NowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final medicine = entry.medicine;
-    final look = lookForMedicineName(medicine.name);
     final remain = doseRemainText(entry.minuteOfDay, nowMinute);
     // 시간이 한참 지났는데 안 먹은 약 — 「다음 약」이 아니라 「지난 약」으로 알린다.
     // (T-261110-033)
     final overdue = isDoseOverdue(entry.minuteOfDay, nowMinute);
     final accent = overdue ? RenewalColors.danger : RenewalColors.greenDeep;
     return DecoratedBox(
-      decoration: renewalCardDecoration(
-        radius: RenewalRadius.nowCard,
-        shadows: renewalNowShadows,
-      ),
+      decoration: renewalCardDecoration(radius: RenewalRadius.nowCard),
       child: Material(
         color: Colors.white,
         borderRadius: BorderRadius.circular(RenewalRadius.nowCard),
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
                 onTap: () => _open(context),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -812,155 +750,96 @@ class _NowCard extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         Container(
-                          padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
                           decoration: BoxDecoration(
                             color: overdue
                                 ? RenewalColors.danger50
                                 : RenewalColors.green50,
-                            borderRadius: BorderRadius.circular(99),
+                            borderRadius: BorderRadius.circular(
+                              RenewalRadius.tag,
+                            ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: overdue
-                                      ? RenewalColors.danger
-                                      : RenewalColors.green,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                overdue ? '지난 약' : '다음 약',
-                                style: renewalStyle(
-                                  13,
-                                  FontWeight.w700,
-                                  accent,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            overdue ? '지난 약' : '다음 약',
+                            style: renewalStyle(13, FontWeight.w700, accent),
                           ),
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.schedule_rounded,
-                              size: 18,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                remain,
-                                style: renewalStyle(
-                                  15,
-                                  FontWeight.w800,
-                                  accent,
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          remain,
+                          style: renewalStyle(14, FontWeight.w700, accent),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
-                    Row(
+                    const SizedBox(height: 16),
+                    Text(
+                      entry.when,
+                      style: renewalStyle(
+                        15,
+                        FontWeight.w600,
+                        RenewalColors.faint,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      medicine.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: renewalStyle(
+                        28,
+                        FontWeight.w700,
+                        RenewalColors.ink,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // 요일이 많거나 단위가 길면 다음 줄로 내려간다. (T-261110-037)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                entry.when,
-                                style: renewalStyle(
-                                  16,
-                                  FontWeight.w600,
-                                  RenewalColors.body,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                medicine.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: renewalStyle(
-                                  40,
-                                  FontWeight.w800,
-                                  RenewalColors.ink,
-                                  height: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              // 요일이 많거나 단위가 길면 다음 줄로 내려간다.
-                              // (T-261110-037)
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  if (medicine.dosage.isNotEmpty)
-                                    _Tag(text: medicine.dosage),
-                                  _Tag(text: medicine.weekdayLabel),
-                                ],
-                              ),
-                              // 먹을 차례에 볼 메모(예: 식후 30분). (T-261110-031)
-                              if (medicine.memo.trim().isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                Row(
-                                  key: const Key('home-next-memo'),
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 2),
-                                      child: Icon(
-                                        Icons.sticky_note_2_outlined,
-                                        size: 16,
-                                        color: RenewalColors.faint,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        medicine.memo.trim(),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: renewalStyle(
-                                          14,
-                                          FontWeight.w600,
-                                          RenewalColors.body,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 122,
-                          height: 122,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: RadialGradient(
-                              colors: [
-                                look.soft,
-                                Color.lerp(look.soft, look.cap, 0.6)!,
-                              ],
-                            ),
-                          ),
-                          child: PillGlyph(look: look, size: 86, shadow: true),
-                        ),
+                        if (medicine.dosage.isNotEmpty)
+                          _Tag(text: medicine.dosage),
+                        _Tag(text: medicine.weekdayLabel),
                       ],
                     ),
+                    // 먹을 차례에 볼 메모(예: 식후 30분). (T-261110-031)
+                    if (medicine.memo.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        key: const Key('home-next-memo'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '메모',
+                            style: renewalStyle(
+                              14,
+                              FontWeight.w600,
+                              RenewalColors.faint,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              medicine.memo.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: renewalStyle(
+                                14,
+                                FontWeight.w400,
+                                RenewalColors.body,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               _TakeButton(
                 label: takenButtonSemanticsLabel(
                   prefix: '${medicine.name} ${entry.time.format()}',
@@ -970,7 +849,7 @@ class _NowCard extends StatelessWidget {
               ),
               // 같은 시각에 먹는 약이 더 있으면 한 번에 표시할 수 있다. (T-261110-036)
               if (sameTime.length >= 2) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _TakeAllButton(
                   text: '${entry.when} 약 ${sameTime.length}개 모두 먹었어요',
                   label: '${entry.when} 약 ${sameTime.length}개 모두 복용 완료로 표시',
@@ -980,28 +859,11 @@ class _NowCard extends StatelessWidget {
               // 알림 안내는 복용 시각 전에만 보인다. 시각이 지나면 「지금」 카드에 미래형 문구가 남지 않게 한다.
               // 기기에서 알림이 꺼져 있으면 지키지 못할 예고라 보이지 않는다. (T-261110-026)
               if (entry.minuteOfDay > nowMinute && !notificationsOff) ...[
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.notifications_none_rounded,
-                      size: 16,
-                      color: RenewalColors.faint,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '${entry.when}에 알림을 보내드릴게요',
-                        textAlign: TextAlign.center,
-                        style: renewalStyle(
-                          13,
-                          FontWeight.w600,
-                          RenewalColors.faint,
-                        ),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 12),
+                Text(
+                  '${entry.when}에 알림을 보내드릴게요',
+                  textAlign: TextAlign.center,
+                  style: renewalStyle(13, FontWeight.w400, RenewalColors.faint),
                 ),
               ],
             ],
@@ -1055,27 +917,14 @@ class _TakeAllButton extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 52),
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.done_all_rounded,
-                    size: 20,
-                    color: RenewalColors.greenDeep,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      text,
-                      textAlign: TextAlign.center,
-                      style: renewalStyle(
-                        15,
-                        FontWeight.w700,
-                        RenewalColors.greenDeep,
-                      ),
-                    ),
-                  ),
-                ],
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: renewalStyle(
+                  15,
+                  FontWeight.w600,
+                  RenewalColors.greenDeep,
+                ),
               ),
             ),
           ),
@@ -1085,6 +934,7 @@ class _TakeAllButton extends StatelessWidget {
   }
 }
 
+/// 큰 카드의 「먹었어요」. 그라데이션·그림자 없는 초록 단추. (T-261130-006)
 class _TakeButton extends StatelessWidget {
   const _TakeButton({required this.label, required this.onTap});
 
@@ -1103,32 +953,62 @@ class _TakeButton extends StatelessWidget {
           key: const Key('home-take-button'),
           onTap: onTap,
           child: Container(
-            height: 60,
+            constraints: const BoxConstraints(minHeight: 52),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 12),
             decoration: BoxDecoration(
+              color: RenewalColors.green,
               borderRadius: BorderRadius.circular(RenewalRadius.button),
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF30D46D), Color(0xFF1FBA56)],
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x4D22C55E),
-                  blurRadius: 18,
-                  offset: Offset(0, 8),
-                ),
-              ],
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.check_rounded, size: 24, color: Colors.white),
-                const SizedBox(width: 8),
-                Text(
-                  '먹었어요',
-                  style: renewalStyle(18, FontWeight.w700, Colors.white),
-                ),
-              ],
+            child: Text(
+              '먹었어요',
+              textAlign: TextAlign.center,
+              style: renewalStyle(17, FontWeight.w600, Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 카드 안의 초록 단추. 빈 화면의 「약 등록하기」·알림 꺼짐의 「알림 켜기」.
+/// (T-261130-006)
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.text,
+    required this.onTap,
+    this.fontSize = 17,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: text,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Material(
+          color: RenewalColors.green,
+          borderRadius: BorderRadius.circular(RenewalRadius.button),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(RenewalRadius.button),
+            // 누르기 쉬운 크기(높이 48 이상)를 지킨다.
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 52),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: renewalStyle(fontSize, FontWeight.w600, Colors.white),
+              ),
             ),
           ),
         ),
@@ -1170,14 +1050,16 @@ class _RestHeader extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
         children: [
-          Text(
-            title,
-            style: renewalStyle(18, FontWeight.w800, RenewalColors.ink),
+          Flexible(
+            child: Text(
+              title,
+              style: renewalStyle(15, FontWeight.w600, RenewalColors.body),
+            ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           Text(
             '$count',
-            style: renewalStyle(16, FontWeight.w700, RenewalColors.hush),
+            style: renewalStyle(15, FontWeight.w600, RenewalColors.hush),
           ),
         ],
       ),
@@ -1199,20 +1081,14 @@ class _RestList extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(RenewalRadius.restCard),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (final (i, entry) in entries.indexed) ...[
-              if (i > 0)
-                const Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: 72,
-                  endIndent: 18,
-                  color: RenewalColors.line,
-                ),
-              _RestRow(entry: entry, nowMinute: nowMinute),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              for (final entry in entries)
+                _RestRow(entry: entry, nowMinute: nowMinute),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1229,114 +1105,104 @@ class _RestRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final taken = entry.taken;
     final medicine = entry.medicine;
-    final look = lookForMedicineName(medicine.name);
     final detail = medicine.dosage.isEmpty
         ? entry.when
         : '${entry.when} · ${medicine.dosage}';
     // 지나갔는데 아직 안 먹은 약. (T-261110-033)
     final overdue = !taken && isDoseOverdue(entry.minuteOfDay, nowMinute);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => MedicineEditScreen(medicine: medicine),
-                  ),
-                );
-              },
-              child: Row(
+    void toggle() => medicine.toggleTaken(entry.time);
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MedicineEditScreen(medicine: medicine),
+                ),
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 13, 8, 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: look.soft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Opacity(
-                      opacity: taken ? 0.55 : 1,
-                      child: PillGlyph(look: look, size: 27),
+                  Text(
+                    medicine.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: renewalStyle(
+                      17,
+                      FontWeight.w600,
+                      taken ? RenewalColors.faint : RenewalColors.ink,
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                  const SizedBox(height: 3),
+                  Text.rich(
+                    TextSpan(
                       children: [
-                        Text(
-                          medicine.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: renewalStyle(
-                            16,
-                            FontWeight.w700,
-                            taken ? RenewalColors.faint : RenewalColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text.rich(
+                        TextSpan(text: detail),
+                        if (overdue)
                           TextSpan(
-                            children: [
-                              TextSpan(text: detail),
-                              if (overdue)
-                                TextSpan(
-                                  text:
-                                      '  ${doseRemainText(entry.minuteOfDay, nowMinute)}',
-                                  style: renewalStyle(
-                                    13,
-                                    FontWeight.w700,
-                                    RenewalColors.danger,
-                                  ),
-                                ),
-                              if (taken)
-                                TextSpan(
-                                  text: '  먹었어요',
-                                  style: renewalStyle(
-                                    13,
-                                    FontWeight.w700,
-                                    RenewalColors.greenDeep,
-                                  ),
-                                ),
-                            ],
+                            text:
+                                '  ${doseRemainText(entry.minuteOfDay, nowMinute)}',
+                            style: renewalStyle(
+                              14,
+                              FontWeight.w600,
+                              RenewalColors.danger,
+                            ),
                           ),
-                          style: renewalStyle(
-                            13,
-                            FontWeight.w400,
-                            RenewalColors.faint,
+                        if (taken)
+                          TextSpan(
+                            text: '  먹었어요',
+                            style: renewalStyle(
+                              14,
+                              FontWeight.w600,
+                              RenewalColors.greenDeep,
+                            ),
                           ),
-                        ),
                       ],
+                    ),
+                    style: renewalStyle(
+                      14,
+                      FontWeight.w400,
+                      RenewalColors.faint,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          Semantics(
-            container: true,
-            button: true,
-            selected: taken,
-            label: takenButtonSemanticsLabel(
-              prefix: '${medicine.name} ${entry.time.format()}',
-              taken: taken,
-            ),
-            onTap: () => medicine.toggleTaken(entry.time),
-            child: ExcludeSemantics(
-              child: RenewalCheck(
-                taken: taken,
-                size: 32,
-                onTap: () => medicine.toggleTaken(entry.time),
+        ),
+        Semantics(
+          container: true,
+          button: true,
+          selected: taken,
+          label: takenButtonSemanticsLabel(
+            prefix: '${medicine.name} ${entry.time.format()}',
+            taken: taken,
+          ),
+          onTap: toggle,
+          child: ExcludeSemantics(
+            // 동그라미는 28이지만 누르는 칸은 44로 둔다.
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: toggle,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: RenewalCheck(taken: taken, onTap: toggle),
+                  ),
+                ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1348,17 +1214,14 @@ class _AllDoneCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       key: const Key('home-all-done'),
-      decoration: renewalCardDecoration(
-        radius: RenewalRadius.nowCard,
-        shadows: renewalNowShadows,
-      ),
+      decoration: renewalCardDecoration(radius: RenewalRadius.nowCard),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 28, 22, 28),
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
         child: Column(
           children: [
             Container(
-              width: 72,
-              height: 72,
+              width: 56,
+              height: 56,
               alignment: Alignment.center,
               decoration: const BoxDecoration(
                 color: RenewalColors.green,
@@ -1366,15 +1229,15 @@ class _AllDoneCard extends StatelessWidget {
               ),
               child: const Icon(
                 Icons.check_rounded,
-                size: 40,
+                size: 32,
                 color: Colors.white,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Text(
               '오늘 약을 다 먹었어요',
               textAlign: TextAlign.center,
-              style: renewalStyle(22, FontWeight.w800, RenewalColors.ink),
+              style: renewalStyle(19, FontWeight.w700, RenewalColors.ink),
             ),
           ],
         ),
@@ -1383,62 +1246,58 @@ class _AllDoneCard extends StatelessWidget {
   }
 }
 
+/// 빈 화면 카드. 그림 없이 글과 단추 하나. (T-261130-006)
 class _EmptyState extends StatelessWidget {
-  const _EmptyState()
+  const _EmptyState({required VoidCallback this.onRegister})
     : cardKey = const Key('home-empty'),
-      message = '아래 + 약등록을 눌러\n약을 추가해 보세요';
+      title = '첫 약을 등록해 보세요',
+      message = '이름과 먹는 시간만 정하면\n그 시간에 알림을 보내드려요';
 
   /// 약은 있지만 오늘 먹는 요일이 아닌 날. (T-261110-021)
   const _EmptyState.offDay()
     : cardKey = const Key('home-off-day'),
-      message = '오늘은 쉬는 날이에요';
+      title = '오늘은 쉬는 날이에요',
+      message = null,
+      onRegister = null;
 
   final Key cardKey;
-  final String message;
+  final String title;
+  final String? message;
+
+  /// 「약 등록하기」 — 아래 탭바의 「약 등록」과 같은 등록 화면을 연다.
+  final VoidCallback? onRegister;
 
   @override
   Widget build(BuildContext context) {
+    final register = onRegister;
     return DecoratedBox(
       key: cardKey,
-      decoration: renewalCardDecoration(
-        radius: RenewalRadius.nowCard,
-        shadows: renewalNowShadows,
-      ),
+      decoration: renewalCardDecoration(radius: RenewalRadius.nowCard),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 28, 22, 28),
+        padding: EdgeInsets.fromLTRB(20, 24, 20, register == null ? 24 : 20),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 122,
-              height: 122,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [
-                    PillLook.mascot.soft,
-                    Color.lerp(PillLook.mascot.soft, PillLook.mascot.cap, 0.6)!,
-                  ],
+            Text(
+              title,
+              style: renewalStyle(19, FontWeight.w700, RenewalColors.ink),
+            ),
+            if (message != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                message!,
+                style: renewalStyle(
+                  15,
+                  FontWeight.w400,
+                  RenewalColors.body,
+                  height: 1.55,
                 ),
               ),
-              child: const PillGlyph(
-                look: PillLook.mascot,
-                size: 86,
-                face: true,
-                shadow: true,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: renewalStyle(
-                16,
-                FontWeight.w600,
-                RenewalColors.body,
-                height: 1.45,
-              ),
-            ),
+            ],
+            if (register != null) ...[
+              const SizedBox(height: 20),
+              _PrimaryButton(text: '약 등록하기', onTap: register),
+            ],
           ],
         ),
       ),
@@ -1460,20 +1319,13 @@ class _OffDayList extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(RenewalRadius.restCard),
         clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            for (final (i, medicine) in medicines.indexed) ...[
-              if (i > 0)
-                const Divider(
-                  height: 1,
-                  thickness: 1,
-                  indent: 72,
-                  endIndent: 18,
-                  color: RenewalColors.line,
-                ),
-              _OffDayRow(medicine: medicine),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              for (final medicine in medicines) _OffDayRow(medicine: medicine),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1487,7 +1339,6 @@ class _OffDayRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = lookForMedicineName(medicine.name);
     final times = [
       for (final time in medicine.times)
         '${homePeriodLabel(time.hour)} ${homeClockLabel(time.hour, time.minute)}',
@@ -1501,23 +1352,9 @@ class _OffDayRow extends StatelessWidget {
         );
       },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        padding: const EdgeInsets.fromLTRB(20, 13, 16, 13),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: look.soft,
-                shape: BoxShape.circle,
-              ),
-              child: Opacity(
-                opacity: 0.55,
-                child: PillGlyph(look: look, size: 27),
-              ),
-            ),
-            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1527,15 +1364,15 @@ class _OffDayRow extends StatelessWidget {
                     medicine.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: renewalStyle(16, FontWeight.w700, RenewalColors.ink),
+                    style: renewalStyle(17, FontWeight.w600, RenewalColors.ink),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     '${medicine.weekdayLabel} · $times',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: renewalStyle(
-                      13,
+                      14,
                       FontWeight.w400,
                       RenewalColors.faint,
                     ),
@@ -1543,9 +1380,10 @@ class _OffDayRow extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             const Icon(
               Icons.chevron_right_rounded,
-              size: 22,
+              size: 20,
               color: RenewalColors.hush,
             ),
           ],
@@ -1569,7 +1407,7 @@ class _NotificationOffCard extends StatelessWidget {
       key: const Key('home-notification-off'),
       decoration: renewalCardDecoration(),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -1577,20 +1415,20 @@ class _NotificationOffCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
                   decoration: const BoxDecoration(
-                    color: Color(0xFFFFEEEE),
+                    color: RenewalColors.danger50,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
                     Icons.notifications_off_rounded,
                     size: 22,
-                    color: AppColors.danger,
+                    color: RenewalColors.danger,
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1600,7 +1438,7 @@ class _NotificationOffCard extends StatelessWidget {
                         '알림이 꺼져 있어요',
                         style: renewalStyle(
                           16,
-                          FontWeight.w800,
+                          FontWeight.w700,
                           RenewalColors.ink,
                         ),
                       ),
@@ -1608,9 +1446,9 @@ class _NotificationOffCard extends StatelessWidget {
                       Text(
                         '약 먹을 시간에 알려드리지 못해요',
                         style: renewalStyle(
-                          13,
-                          FontWeight.w500,
-                          RenewalColors.faint,
+                          14,
+                          FontWeight.w400,
+                          RenewalColors.body,
                         ),
                       ),
                     ],
@@ -1618,34 +1456,8 @@ class _NotificationOffCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            Semantics(
-              container: true,
-              button: true,
-              label: '알림 켜기',
-              onTap: onEnable,
-              child: ExcludeSemantics(
-                child: Material(
-                  color: RenewalColors.green,
-                  borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    onTap: onEnable,
-                    borderRadius: BorderRadius.circular(999),
-                    // 누르기 쉬운 크기(높이 48 이상)를 지킨다.
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        '알림 켜기',
-                        textAlign: TextAlign.center,
-                        style: renewalStyle(15, FontWeight.w700, Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            const SizedBox(height: 16),
+            _PrimaryButton(text: '알림 켜기', onTap: onEnable, fontSize: 15),
           ],
         ),
       ),

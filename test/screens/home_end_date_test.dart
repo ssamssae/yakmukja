@@ -76,7 +76,7 @@ void main() {
     await box.add(med('항생제', endDate: DateTime(2026, 11, 9, 21, 0)));
     await pumpHome(tester);
 
-    expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
     expect(find.text('혈압약'), findsOneWidget);
     expect(find.text('끝난 약'), findsOneWidget);
     expect(find.text('항생제'), findsOneWidget);
@@ -87,7 +87,7 @@ void main() {
     await box.add(med('항생제', endDate: DateTime(2026, 11, 10, 23, 59)));
     await pumpHome(tester);
 
-    expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
     expect(find.text('항생제'), findsOneWidget);
     expect(find.text('끝난 약'), findsNothing);
   });
@@ -142,7 +142,7 @@ void main() {
     await box.add(med('혈압약'));
     await pumpHome(tester);
 
-    expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+    expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
     expect(find.text('끝난 약'), findsNothing);
   });
 
@@ -214,7 +214,7 @@ void main() {
       expect(center.onceAlarms, isEmpty);
       expect(find.text('끝난 약'), findsOneWidget);
       expect(find.text('항생제'), findsOneWidget);
-      expect(find.text('오늘 0/1 먹었어요'), findsNothing);
+      expect(find.text('오늘 1번 중 0번 먹었어요'), findsNothing);
     } finally {
       center.uninstall();
       NotificationService.resetForTest();
@@ -231,7 +231,7 @@ void main() {
       center.methods.clear();
 
       await pumpHome(tester, clock: () => now);
-      expect(find.text('오늘 0/1 먹었어요'), findsOneWidget);
+      expect(find.text('오늘 1번 중 0번 먹었어요'), findsOneWidget);
 
       now = DateTime(2099, 1, 6, 0, 0, 1);
       await tester.pump(const Duration(seconds: 61));
@@ -240,7 +240,7 @@ void main() {
       expect(center.methods, contains('cancelAllPendingNotifications'));
       expect(center.onceAlarms, isEmpty);
       expect(find.text('끝난 약'), findsOneWidget);
-      expect(find.text('오늘 0/1 먹었어요'), findsNothing);
+      expect(find.text('오늘 1번 중 0번 먹었어요'), findsNothing);
     } finally {
       center.uninstall();
       NotificationService.resetForTest();

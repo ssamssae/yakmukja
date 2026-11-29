@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive_ce/hive.dart';
 
 import '../main.dart';
 import '../models/medicine.dart';
 import '../services/notification_service.dart';
-import '../theme/app_theme.dart';
 import '../theme/renewal_theme.dart';
 
 class MedicineEditScreen extends StatefulWidget {
@@ -62,6 +62,11 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
 
   String? _dosage; // null이면 고르지 않음(선택 사항)
 
+  final _scroll = ScrollController();
+
+  /// 큰 제목이 위로 올라가면 위 막대에 작은 제목을 띄운다. (T-261130-006)
+  final _navTitle = ValueNotifier<bool>(false);
+
   @override
   void initState() {
     super.initState();
@@ -79,13 +84,21 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
     if (m != null && m.dosage.isNotEmpty) {
       _dosage = m.dosage;
     }
+    _scroll.addListener(_onScroll);
   }
 
   @override
   void dispose() {
+    _scroll.dispose();
+    _navTitle.dispose();
     _nameCtrl.dispose();
     _memoCtrl.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    final show = _scroll.hasClients && _scroll.offset > 40;
+    if (_navTitle.value != show) _navTitle.value = show;
   }
 
   void _showDosagePicker() {
@@ -567,123 +580,86 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
+    final title = widget.isEditing ? '약 수정' : '약 등록';
+    // 아직 넣지 않은 자주 쓰는 시간. (T-261110-032)
+    final quickTimes = [
+      for (final q in _quickTimes)
+        if (!_hasTime(q.hour, q.minute)) q,
+    ];
 
+    // 토스톤 — 회색 바탕 · 흰 카드 · 회색 입력칸 · 아래 고정 저장. 필수 칸은 위 카드,
+    // 복용량·끝나는 날·메모는 아래 「선택」 카드. (T-261130-006)
     return Scaffold(
       backgroundColor: RenewalColors.page,
       resizeToAvoidBottomInset: true,
-      body: Stack(
+      body: Column(
         children: [
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 280,
-            child: _EditBackdrop(),
+          _NavBar(
+            top: top,
+            title: title,
+            showTitle: _navTitle,
+            onClose: () => Navigator.maybePop(context),
           ),
-          Column(
-            children: [
-              Expanded(
-                child: Form(
-                  key: _formKey,
-                  child: SingleChildScrollView(
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: EdgeInsets.fromLTRB(20, top + 8, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+          Expanded(
+            child: Form(
+              key: _formKey,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Header(title: title),
+                    const SizedBox(height: 16),
+                    _FormCard(
                       children: [
-                        _Header(
-                          title: widget.isEditing ? '약 수정' : '약 등록',
-                          onClose: () => Navigator.maybePop(context),
-                        ),
-                        const SizedBox(height: 10),
-                        _NameCard(controller: _nameCtrl),
-                        const SizedBox(height: 10),
-                        _SectionCard(
-                          title: '복용량',
-                          // 비워 둬도 저장된다. (T-261110-029)
-                          hint: '(선택)',
-                          trailing: _AddPillButton(
-                            semanticsLabel: '복용량 추가',
-                            onTap: _showDosagePicker,
-                          ),
-                          child: _dosage == null
-                              ? _EmptyPlaceholder(
-                                  text: '복용량 추가하기',
-                                  onTap: _showDosagePicker,
-                                )
-                              : Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: _ValueChip(
-                                    label: _dosage!,
-                                    onDeleted: () =>
-                                        setState(() => _dosage = null),
-                                  ),
-                                ),
-                        ),
-                        const SizedBox(height: 10),
-                        _SectionCard(
-                          title: '복용 시간',
-                          trailing: _AddPillButton(
+                        const _FieldLabel('약 이름'),
+                        const SizedBox(height: 8),
+                        _NameField(controller: _nameCtrl),
+                        const SizedBox(height: 20),
+                        _LabelRow(
+                          label: '복용 시간',
+                          trailing: _LinkButton(
+                            text: '+ 직접 추가',
                             semanticsLabel: '복용 시간 추가',
                             onTap: _showTimePicker,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (_times.isEmpty)
-                                _EmptyPlaceholder(
-                                  text: '복용 시간 추가하기',
-                                  onTap: _showTimePicker,
-                                )
-                              else
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    for (int i = 0; i < _times.length; i++)
-                                      _ValueChip(
-                                        label: _times[i].format(),
-                                        icon: Icons.schedule_rounded,
-                                        onDeleted: () =>
-                                            setState(() => _times.removeAt(i)),
-                                      ),
-                                  ],
-                                ),
-                              // 아직 넣지 않은 자주 쓰는 시간. (T-261110-032)
-                              if (_quickTimes.any(
-                                (q) => !_hasTime(q.hour, q.minute),
-                              )) ...[
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  key: const Key('quick-time-row'),
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    for (final q in _quickTimes)
-                                      if (!_hasTime(q.hour, q.minute))
-                                        _QuickTimeChip(
-                                          key: Key(
-                                            'quick-time-${q.hour}-${q.minute}',
-                                          ),
-                                          label:
-                                              '${q.label} ${_clockText(q.hour, q.minute)}',
-                                          onTap: () =>
-                                              _addTime(q.hour, q.minute),
-                                        ),
-                                  ],
-                                ),
-                              ],
-                              if (_times.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                const _AlarmNote(),
-                              ],
-                            ],
-                          ),
                         ),
                         const SizedBox(height: 10),
-                        _SectionCard(
-                          title: '복용 요일',
+                        // 넣은 시간(초록)과 자주 쓰는 시간(회색 「+」)을 한 줄에 흘려 둔다.
+                        // 자주 쓰는 시간이 남아 있을 때만 이 줄이 빠른 추가 줄이다.
+                        // (T-261110-032)
+                        Wrap(
+                          key: quickTimes.isEmpty
+                              ? null
+                              : const Key('quick-time-row'),
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (int i = 0; i < _times.length; i++)
+                              _TimeChip(
+                                label: _times[i].format(),
+                                onDeleted: () =>
+                                    setState(() => _times.removeAt(i)),
+                              ),
+                            for (final q in quickTimes)
+                              _QuickTimeChip(
+                                key: Key('quick-time-${q.hour}-${q.minute}'),
+                                label:
+                                    '${q.label} ${_clockText(q.hour, q.minute)}',
+                                onTap: () => _addTime(q.hour, q.minute),
+                              ),
+                          ],
+                        ),
+                        if (_times.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          const _AlarmNote(),
+                        ],
+                        const SizedBox(height: 20),
+                        _LabelRow(
+                          label: '복용 요일',
                           trailing: _AllDaysToggle(
                             allSelected: _weekdays.length == 7,
                             onTap: () {
@@ -701,193 +677,132 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
                               });
                             },
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final size = ((constraints.maxWidth - 36) / 7)
-                                      .clamp(30.0, 40.0);
-                                  return Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      for (int wd = 1; wd <= 7; wd++)
-                                        _WeekdayChip(
-                                          label: _weekdayLabels[wd - 1],
-                                          selected: _weekdays.contains(wd),
-                                          size: size,
-                                          onTap: () {
-                                            setState(() {
-                                              if (_weekdays.contains(wd)) {
-                                                _weekdays.remove(wd);
-                                              } else {
-                                                _weekdays.add(wd);
-                                              }
-                                            });
-                                          },
-                                        ),
-                                    ],
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 8),
-                              // 알림이 꺼져 있으면 알림을 받는다고 말하지 않는다.
-                              // (T-261110-026)
-                              ValueListenableBuilder<bool?>(
-                                valueListenable: NotificationService.enabled,
-                                builder: (context, enabled, _) {
-                                  final off = enabled == false;
-                                  return Text(
-                                    _weekdays.isEmpty
-                                        ? '요일을 1개 이상 선택해 주세요'
-                                        : _weekdays.length == 7
-                                        ? (off ? '매일 먹는 약이에요' : '매일 알림을 받아요')
-                                        : (off
-                                              ? '선택한 요일에만 먹는 약이에요'
-                                              : '선택한 요일에만 알림을 받아요'),
-                                    style: renewalStyle(
-                                      12,
-                                      FontWeight.w600,
-                                      RenewalColors.faint,
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
                         ),
-                        const SizedBox(height: 10),
-                        _SectionCard(
-                          title: '끝나는 날',
-                          hint: '(선택)',
-                          trailing: _endDate == null
-                              ? null
-                              : TextButton(
-                                  key: const Key('end-date-clear'),
-                                  onPressed: () =>
-                                      setState(() => _endDate = null),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: RenewalColors.greenDeep,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
+                        const SizedBox(height: 12),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final size = ((constraints.maxWidth - 36) / 7)
+                                .clamp(30.0, 38.0);
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                for (int wd = 1; wd <= 7; wd++)
+                                  _WeekdayChip(
+                                    label: _weekdayLabels[wd - 1],
+                                    selected: _weekdays.contains(wd),
+                                    size: size,
+                                    onTap: () {
+                                      setState(() {
+                                        if (_weekdays.contains(wd)) {
+                                          _weekdays.remove(wd);
+                                        } else {
+                                          _weekdays.add(wd);
+                                        }
+                                      });
+                                    },
                                   ),
-                                  child: const Text('지우기'),
-                                ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              InkWell(
-                                key: const Key('end-date-field'),
-                                onTap: _pickEndDate,
-                                borderRadius: BorderRadius.circular(12),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.event_rounded,
-                                        size: 18,
-                                        color: RenewalColors.green,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _endDate == null
-                                              ? '정하지 않음'
-                                              : _endDateLabel(_endDate!),
-                                          style: renewalStyle(
-                                            15,
-                                            FontWeight.w700,
-                                            _endDate == null
-                                                ? RenewalColors.faint
-                                                : RenewalColors.ink,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                _endDate == null
-                                    ? '정하지 않으면 계속 먹는 약이에요.'
-                                    : '이 날까지 먹어요. 다음 날부터는 오늘 목록과 알림에서 빠져요.',
-                                style: renewalStyle(
-                                  12,
-                                  FontWeight.w600,
-                                  RenewalColors.faint,
-                                ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            );
+                          },
                         ),
-                        const SizedBox(height: 10),
-                        // 먹을 차례가 되면 홈 「다음 약」 카드에 보인다. (T-261110-031)
-                        _SectionCard(
-                          title: '메모',
-                          hint: '(선택)',
-                          child: TextField(
-                            key: const Key('medicine-memo-field'),
-                            controller: _memoCtrl,
-                            maxLength: 40,
-                            textInputAction: TextInputAction.done,
-                            style: renewalStyle(
-                              15,
-                              FontWeight.w600,
-                              RenewalColors.ink,
-                            ),
-                            cursorColor: RenewalColors.green,
-                            decoration: InputDecoration(
-                              hintText: '예: 식후 30분, 물과 함께',
-                              hintStyle: renewalStyle(
-                                15,
-                                FontWeight.w500,
+                        const SizedBox(height: 8),
+                        // 알림이 꺼져 있으면 알림을 받는다고 말하지 않는다.
+                        // (T-261110-026)
+                        ValueListenableBuilder<bool?>(
+                          valueListenable: NotificationService.enabled,
+                          builder: (context, enabled, _) {
+                            final off = enabled == false;
+                            return Text(
+                              _weekdays.isEmpty
+                                  ? '요일을 1개 이상 선택해 주세요'
+                                  : _weekdays.length == 7
+                                  ? (off ? '매일 먹는 약이에요' : '매일 알림을 받아요')
+                                  : (off
+                                        ? '선택한 요일에만 먹는 약이에요'
+                                        : '선택한 요일에만 알림을 받아요'),
+                              style: renewalStyle(
+                                13,
+                                FontWeight.w400,
                                 RenewalColors.faint,
                               ),
-                              counterText: '',
-                              isDense: true,
-                              filled: true,
-                              fillColor: RenewalColors.green50,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 13,
-                                horizontal: 16,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide.none,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: BorderSide.none,
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(
-                                  color: RenewalColors.green,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                       ],
                     ),
-                  ),
+                    const _GroupLabel('선택'),
+                    _OptionCard(
+                      children: [
+                        // 비워 둬도 저장된다. (T-261110-029)
+                        Semantics(
+                          container: true,
+                          button: true,
+                          label: _dosage == null ? '복용량 추가' : '복용량 바꾸기',
+                          onTap: _showDosagePicker,
+                          child: _dosage == null
+                              ? ExcludeSemantics(
+                                  child: _OptionRow(
+                                    label: '복용량',
+                                    onTap: _showDosagePicker,
+                                    trailing: const _RowValue(text: '고르기'),
+                                  ),
+                                )
+                              : _OptionRow(
+                                  label: '복용량',
+                                  onTap: _showDosagePicker,
+                                  trailing: _DosageChip(
+                                    label: _dosage!,
+                                    onDeleted: () =>
+                                        setState(() => _dosage = null),
+                                  ),
+                                ),
+                        ),
+                        _OptionRow(
+                          inkKey: const Key('end-date-field'),
+                          label: '끝나는 날',
+                          caption: _endDate == null
+                              ? '정하지 않으면 계속 먹는 약이에요'
+                              : '이 날까지 먹어요. 다음 날부터는 오늘 목록과 알림에서 빠져요.',
+                          onTap: _pickEndDate,
+                          trailing: _endDate == null
+                              ? const _RowValue(text: '정하지 않음')
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        _endDateLabel(_endDate!),
+                                        textAlign: TextAlign.end,
+                                        style: renewalStyle(
+                                          15,
+                                          FontWeight.w600,
+                                          RenewalColors.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    _ClearButton(
+                                      key: const Key('end-date-clear'),
+                                      semanticsLabel: '끝나는 날 지우기',
+                                      onTap: () =>
+                                          setState(() => _endDate = null),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        // 먹을 차례가 되면 홈 「다음 약」 카드에 보인다. (T-261110-031)
+                        _MemoRow(controller: _memoCtrl),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              _SaveBar(
-                busy: _isSaving,
-                onSave: _isSaving ? null : _save,
-                onDelete: widget.isEditing ? _delete : null,
-              ),
-            ],
+            ),
+          ),
+          _SaveBar(
+            busy: _isSaving,
+            onSave: _isSaving ? null : _save,
+            onDelete: widget.isEditing ? _delete : null,
           ),
         ],
       ),
@@ -895,214 +810,332 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.title, required this.onClose});
+/// 위 막대. 뒤로 단추만 두고, 큰 제목이 위로 올라가면 가운데에 작은 제목을 띄운다.
+/// (T-261130-006)
+class _NavBar extends StatelessWidget {
+  const _NavBar({
+    required this.top,
+    required this.title,
+    required this.showTitle,
+    required this.onClose,
+  });
 
+  final double top;
   final String title;
+  final ValueListenable<bool> showTitle;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Tooltip(
-              message: '취소',
-              child: Material(
-                color: Colors.white,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onClose,
-                  child: const SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: Icon(
-                      Icons.arrow_back_rounded,
-                      color: RenewalColors.ink,
+    return ColoredBox(
+      color: RenewalColors.page,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(8, top, 8, 0),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Tooltip(
+                message: '취소',
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onClose,
+                    child: const SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 20,
+                        color: RenewalColors.ink,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: renewalStyle(28, FontWeight.w800, RenewalColors.ink),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: showTitle,
+                  builder: (context, show, _) {
+                    if (!show) return const SizedBox.shrink();
+                    return Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: renewalStyle(
+                        17,
+                        FontWeight.w600,
+                        RenewalColors.ink,
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 48),
+            ],
+          ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          '이름과 먹는 시간을 정해 주세요',
-          style: renewalStyle(15, FontWeight.w600, RenewalColors.body),
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _NameCard extends StatelessWidget {
-  const _NameCard({required this.controller});
+class _Header extends StatelessWidget {
+  const _Header({required this.title});
 
-  final TextEditingController controller;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: renewalCardDecoration(
-        radius: RenewalRadius.nowCard,
-        shadows: renewalNowShadows,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '약 이름',
-              style: renewalStyle(13, FontWeight.w700, RenewalColors.greenDeep),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: renewalStyle(
+              26,
+              FontWeight.w700,
+              RenewalColors.ink,
+              height: 1.3,
             ),
-            TextFormField(
-              controller: controller,
-              maxLines: 2,
-              minLines: 1,
-              textInputAction: TextInputAction.done,
-              style: renewalStyle(
-                26,
-                FontWeight.w800,
-                RenewalColors.ink,
-                height: 1.2,
-              ),
-              cursorColor: RenewalColors.green,
-              decoration: InputDecoration(
-                hintText: '예: 비타민 D, 혈압약',
-                hintStyle: renewalStyle(
-                  20,
-                  FontWeight.w700,
-                  RenewalColors.hush,
-                  height: 1.2,
-                ),
-                filled: false,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                errorBorder: InputBorder.none,
-                focusedErrorBorder: InputBorder.none,
-                errorStyle: renewalStyle(13, FontWeight.w600, AppColors.danger),
-              ),
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? '이름을 입력해 주세요.' : null,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '이름과 먹는 시간을 정해 주세요',
+            style: renewalStyle(15, FontWeight.w400, RenewalColors.body),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.child,
-    this.trailing,
-    this.hint,
-  });
+/// 필수 칸(약 이름 · 복용 시간 · 복용 요일)을 담는 흰 카드.
+class _FormCard extends StatelessWidget {
+  const _FormCard({required this.children});
 
-  final String title;
-  final Widget child;
-  final Widget? trailing;
-
-  /// 제목 옆에 흐리게 붙는 짧은 말. 예: 「(선택)」.
-  final String? hint;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: renewalCardDecoration(),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // 제목과 흐린 말이 길면 다음 줄로 내려간다. (T-261111-042)
-                // 남는 너비를 다 차지해서 오른쪽 단추를 카드 끝으로 민다. (T-261112-032)
-                Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 2,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        title,
-                        style: renewalStyle(
-                          16,
-                          FontWeight.w800,
-                          RenewalColors.ink,
-                        ),
-                      ),
-                      if (hint != null)
-                        Text(
-                          hint!,
-                          style: renewalStyle(
-                            13,
-                            FontWeight.w600,
-                            RenewalColors.faint,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                ?trailing,
-              ],
-            ),
-            const SizedBox(height: 8),
-            child,
-          ],
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(RenewalRadius.restCard),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
         ),
       ),
     );
   }
 }
 
-class _ValueChip extends StatelessWidget {
-  const _ValueChip({
-    required this.label,
-    required this.onDeleted,
-    this.icon = Icons.medication_rounded,
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: renewalStyle(13, FontWeight.w600, RenewalColors.body),
+    );
+  }
+}
+
+/// 칸 이름과 오른쪽 단추. 글자가 커지면 오른쪽 단추는 줄을 바꿔 칸 안에 남는다.
+/// (T-261111-042)
+class _LabelRow extends StatelessWidget {
+  const _LabelRow({required this.label, required this.trailing});
+
+  final String label;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Row(
+          children: [
+            Expanded(child: _FieldLabel(label)),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.6),
+              child: trailing,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 초록 글자 단추. 예: 「+ 직접 추가」.
+class _LinkButton extends StatelessWidget {
+  const _LinkButton({
+    required this.text,
+    required this.semanticsLabel,
+    required this.onTap,
   });
+
+  final String text;
+  final String semanticsLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticsLabel,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
+            child: Text(
+              text,
+              textAlign: TextAlign.end,
+              style: renewalStyle(14, FontWeight.w600, RenewalColors.greenDeep),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 회색 입력칸의 약 이름.
+class _NameField extends StatelessWidget {
+  const _NameField({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(RenewalRadius.input);
+    return TextFormField(
+      controller: controller,
+      maxLines: 2,
+      minLines: 1,
+      textInputAction: TextInputAction.done,
+      style: renewalStyle(16, FontWeight.w600, RenewalColors.ink),
+      cursorColor: RenewalColors.green,
+      decoration: InputDecoration(
+        hintText: '예: 비타민 D, 혈압약',
+        hintStyle: renewalStyle(16, FontWeight.w400, RenewalColors.hush),
+        filled: true,
+        fillColor: RenewalColors.fill,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: const BorderSide(color: RenewalColors.green, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide.none,
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: const BorderSide(color: RenewalColors.green, width: 1.5),
+        ),
+        errorStyle: renewalStyle(13, FontWeight.w600, RenewalColors.danger),
+      ),
+      validator: (v) => (v == null || v.trim().isEmpty) ? '이름을 입력해 주세요.' : null,
+    );
+  }
+}
+
+/// 넣은 복용 시간. 초록 칩에 흰 글자, 「×」로 뺀다.
+class _TimeChip extends StatelessWidget {
+  const _TimeChip({required this.label, required this.onDeleted});
 
   final String label;
   final VoidCallback onDeleted;
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     return Chip(
-      avatar: Icon(icon, size: 18, color: RenewalColors.greenDeep),
       label: Text(
         label,
-        style: renewalStyle(14, FontWeight.w700, RenewalColors.ink),
+        style: renewalStyle(14, FontWeight.w600, Colors.white),
       ),
       deleteIcon: const Icon(
         Icons.close_rounded,
-        size: 18,
-        color: RenewalColors.faint,
+        size: 14,
+        color: Color(0xD9FFFFFF),
       ),
       onDeleted: onDeleted,
-      backgroundColor: RenewalColors.fill,
+      backgroundColor: RenewalColors.green,
       side: BorderSide.none,
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+      labelPadding: const EdgeInsets.only(left: 6, right: 1),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      // 회색 「+」 칩과 같은 높이 36. (T-261130-006)
+      visualDensity: const VisualDensity(horizontal: -2, vertical: 2),
+    );
+  }
+}
+
+/// 「선택」 카드의 복용량 값. 「1알 ⓧ」.
+class _DosageChip extends StatelessWidget {
+  const _DosageChip({required this.label, required this.onDeleted});
+
+  final String label;
+  final VoidCallback onDeleted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      label: Text(
+        label,
+        style: renewalStyle(15, FontWeight.w600, RenewalColors.ink),
+      ),
+      deleteIcon: Container(
+        width: 18,
+        height: 18,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: RenewalColors.clear,
+          shape: BoxShape.circle,
+        ),
+        child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
+      ),
+      onDeleted: onDeleted,
+      backgroundColor: Colors.transparent,
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+      padding: EdgeInsets.zero,
+      labelPadding: const EdgeInsets.only(right: 2),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
     );
   }
 }
@@ -1138,7 +1171,6 @@ class _WeekdayChip extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: selected ? RenewalColors.green : RenewalColors.fill,
-                border: selected ? null : Border.all(color: RenewalColors.ring),
               ),
               child: Center(
                 child: FittedBox(
@@ -1146,8 +1178,8 @@ class _WeekdayChip extends StatelessWidget {
                   child: Text(
                     label,
                     style: renewalStyle(
-                      14,
-                      FontWeight.w800,
+                      15,
+                      FontWeight.w600,
                       selected ? Colors.white : RenewalColors.body,
                     ),
                   ),
@@ -1161,6 +1193,7 @@ class _WeekdayChip extends StatelessWidget {
   }
 }
 
+/// 「매일」 알약 단추. 매일이면 초록, 아니면 회색 「매일 선택」.
 class _AllDaysToggle extends StatelessWidget {
   final bool allSelected;
   final VoidCallback onTap;
@@ -1169,63 +1202,19 @@ class _AllDaysToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: RenewalColors.green50,
+      color: allSelected ? RenewalColors.green : RenewalColors.fill,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
           child: Text(
             allSelected ? '매일' : '매일 선택',
-            style: renewalStyle(13, FontWeight.w700, RenewalColors.greenDeep),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddPillButton extends StatelessWidget {
-  final String semanticsLabel;
-  final VoidCallback onTap;
-  const _AddPillButton({required this.semanticsLabel, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      button: true,
-      label: semanticsLabel,
-      onTap: onTap,
-      child: ExcludeSemantics(
-        child: Material(
-          color: RenewalColors.green50,
-          borderRadius: BorderRadius.circular(999),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(999),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.add_rounded,
-                    size: 16,
-                    color: RenewalColors.greenDeep,
-                  ),
-                  const SizedBox(width: 2),
-                  Text(
-                    '추가',
-                    style: renewalStyle(
-                      13,
-                      FontWeight.w700,
-                      RenewalColors.greenDeep,
-                    ),
-                  ),
-                ],
-              ),
+            style: renewalStyle(
+              13,
+              FontWeight.w600,
+              allSelected ? Colors.white : RenewalColors.body,
             ),
           ),
         ),
@@ -1234,7 +1223,7 @@ class _AddPillButton extends StatelessWidget {
   }
 }
 
-/// 자주 쓰는 복용 시간을 한 번에 넣는 단추. 예: 「+ 아침 8:00」. (T-261110-032)
+/// 자주 쓰는 복용 시간을 한 번에 넣는 회색 칩. 예: 「+ 아침 8:00」. (T-261110-032)
 class _QuickTimeChip extends StatelessWidget {
   const _QuickTimeChip({super.key, required this.label, required this.onTap});
 
@@ -1250,44 +1239,45 @@ class _QuickTimeChip extends StatelessWidget {
       onTap: onTap,
       child: ExcludeSemantics(
         child: Material(
-          color: Colors.white,
-          shape: const StadiumBorder(
-            side: BorderSide(color: RenewalColors.green, width: 1.2),
-          ),
+          color: RenewalColors.fill,
+          shape: const StadiumBorder(),
           child: InkWell(
             onTap: onTap,
             customBorder: const StadiumBorder(),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final maxText = (constraints.maxWidth - 18).clamp(
-                    0.0,
-                    double.infinity,
-                  );
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.add_rounded,
-                        size: 16,
-                        color: RenewalColors.greenDeep,
-                      ),
-                      const SizedBox(width: 2),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: maxText),
-                        child: Text(
-                          label,
-                          style: renewalStyle(
-                            14,
-                            FontWeight.w700,
-                            RenewalColors.greenDeep,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final maxText = (constraints.maxWidth - 16).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.add_rounded,
+                          size: 14,
+                          color: RenewalColors.body,
+                        ),
+                        const SizedBox(width: 2),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxText),
+                          child: Text(
+                            label,
+                            style: renewalStyle(
+                              14,
+                              FontWeight.w600,
+                              RenewalColors.body,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -1297,44 +1287,244 @@ class _QuickTimeChip extends StatelessWidget {
   }
 }
 
-class _EmptyPlaceholder extends StatelessWidget {
+/// 「선택」 묶음 이름.
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.text);
+
   final String text;
-  final VoidCallback onTap;
-  const _EmptyPlaceholder({required this.text, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: RenewalColors.green50,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              const Icon(
-                Icons.add_rounded,
-                size: 18,
-                color: RenewalColors.greenDeep,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+      child: Text(
+        text,
+        style: renewalStyle(13, FontWeight.w600, RenewalColors.faint),
+      ),
+    );
+  }
+}
+
+/// 선택 칸(복용량 · 끝나는 날 · 메모)을 줄로 담는 흰 카드.
+class _OptionCard extends StatelessWidget {
+  const _OptionCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: renewalCardDecoration(),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(RenewalRadius.restCard),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 선택 카드의 한 줄. 왼쪽 이름(과 작은 설명), 오른쪽 값. 누르면 고르는 창을 연다.
+/// 글자가 커지면 오른쪽 값은 줄의 60%까지만 쓰고 줄을 바꾼다.
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    required this.label,
+    required this.trailing,
+    this.caption,
+    this.onTap,
+    this.inkKey,
+  });
+
+  final String label;
+  final String? caption;
+  final Widget trailing;
+  final VoidCallback? onTap;
+
+  /// 누르는 칸의 열쇠. 시험이 이 줄을 찾을 때 쓴다.
+  final Key? inkKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: caption == null ? 50 : 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: renewalStyle(
+                          16,
+                          FontWeight.w600,
+                          RenewalColors.ink,
+                        ),
+                      ),
+                      if (caption != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          caption!,
+                          style: renewalStyle(
+                            12,
+                            FontWeight.w400,
+                            RenewalColors.faint,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.6,
+                  ),
+                  child: trailing,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (onTap == null) return content;
+    return InkWell(key: inkKey, onTap: onTap, child: content);
+  }
+}
+
+/// 아직 고르지 않은 값. 「고르기 ›」「정하지 않음 ›」.
+class _RowValue extends StatelessWidget {
+  const _RowValue({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            text,
+            textAlign: TextAlign.end,
+            style: renewalStyle(15, FontWeight.w400, RenewalColors.faint),
+          ),
+        ),
+        const SizedBox(width: 2),
+        const Icon(
+          Icons.chevron_right_rounded,
+          size: 18,
+          color: RenewalColors.hush,
+        ),
+      ],
+    );
+  }
+}
+
+/// 값 옆의 회색 「ⓧ」 지우기.
+class _ClearButton extends StatelessWidget {
+  const _ClearButton({
+    super.key,
+    required this.semanticsLabel,
+    required this.onTap,
+  });
+
+  final String semanticsLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticsLabel,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: RenewalColors.clear,
+                shape: BoxShape.circle,
               ),
-              Text(
-                text,
-                textAlign: TextAlign.center,
-                style: renewalStyle(
-                  15,
-                  FontWeight.w700,
-                  RenewalColors.greenDeep,
+              child: const Icon(
+                Icons.close_rounded,
+                size: 12,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 선택 카드의 메모 줄. 오른쪽에 바로 적는다.
+class _MemoRow extends StatelessWidget {
+  const _MemoRow({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            Text(
+              '메모',
+              style: renewalStyle(16, FontWeight.w600, RenewalColors.ink),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: TextField(
+                key: const Key('medicine-memo-field'),
+                controller: controller,
+                maxLength: 40,
+                textAlign: TextAlign.end,
+                textInputAction: TextInputAction.done,
+                style: renewalStyle(15, FontWeight.w600, RenewalColors.ink),
+                cursorColor: RenewalColors.green,
+                decoration: InputDecoration(
+                  hintText: '예: 식후 30분, 물과 함께',
+                  hintStyle: renewalStyle(
+                    15,
+                    FontWeight.w400,
+                    RenewalColors.faint,
+                  ),
+                  counterText: '',
+                  isDense: true,
+                  filled: false,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1350,24 +1540,48 @@ class _SaveBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final delete = onDelete;
     return ColoredBox(
       color: RenewalColors.page,
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(bottom: 10),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: Row(
             children: [
-              _SaveButton(busy: busy, onTap: onSave),
-              if (onDelete != null)
-                TextButton(
-                  onPressed: onDelete,
-                  child: Text(
-                    '삭제',
-                    style: renewalStyle(15, FontWeight.w700, AppColors.danger),
+              if (delete != null) ...[
+                Expanded(
+                  flex: 10,
+                  child: TextButton(
+                    onPressed: delete,
+                    style: TextButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: RenewalColors.danger,
+                      minimumSize: const Size.fromHeight(56),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          RenewalRadius.bottomButton,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      '삭제',
+                      textAlign: TextAlign.center,
+                      style: renewalStyle(
+                        17,
+                        FontWeight.w600,
+                        RenewalColors.danger,
+                      ),
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                flex: 22,
+                child: _SaveButton(busy: busy, onTap: onSave),
+              ),
             ],
           ),
         ),
@@ -1376,6 +1590,7 @@ class _SaveBar extends StatelessWidget {
   }
 }
 
+/// 아래에 붙은 초록 「저장」. 그라데이션·그림자 없음. (T-261130-006)
 class _SaveButton extends StatelessWidget {
   const _SaveButton({required this.busy, required this.onTap});
 
@@ -1384,29 +1599,19 @@ class _SaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(RenewalRadius.bottomButton);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(RenewalRadius.button),
+        borderRadius: radius,
         child: Ink(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RenewalRadius.button),
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF30D46D), Color(0xFF1FBA56)],
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x4D22C55E),
-                blurRadius: 18,
-                offset: Offset(0, 8),
-              ),
-            ],
+            color: RenewalColors.green,
+            borderRadius: radius,
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
+            constraints: const BoxConstraints(minHeight: 56),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -1421,74 +1626,19 @@ class _SaveButton extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                 ],
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '저장',
-                    style: renewalStyle(18, FontWeight.w700, Colors.white),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      '저장',
+                      textAlign: TextAlign.center,
+                      style: renewalStyle(17, FontWeight.w600, Colors.white),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EditBackdrop extends StatelessWidget {
-  const _EditBackdrop();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                RenewalColors.mintTop,
-                RenewalColors.mintMid,
-                RenewalColors.page,
-              ],
-              stops: [0, 0.55, 1],
-            ),
-          ),
-        ),
-        Positioned(
-          top: -120,
-          right: -90,
-          child: _Blob(size: 280, color: RenewalColors.blobRight),
-        ),
-        Positioned(
-          top: 36,
-          left: -130,
-          child: _Blob(size: 240, color: RenewalColors.blobLeft),
-        ),
-      ],
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size, required this.color});
-
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          colors: [color.withValues(alpha: 0.85), color.withValues(alpha: 0)],
         ),
       ),
     );
@@ -1506,24 +1656,13 @@ class _AlarmNote extends StatelessWidget {
       valueListenable: NotificationService.enabled,
       builder: (context, enabled, _) {
         final off = enabled == false;
-        final color = off ? AppColors.danger : RenewalColors.faint;
-        return Row(
-          children: [
-            Icon(
-              off
-                  ? Icons.notifications_off_outlined
-                  : Icons.notifications_none_rounded,
-              size: 16,
-              color: color,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                off ? '알림이 꺼져 있어요. 홈에서 알림을 켜 주세요' : '설정된 시간에 푸시 알림이 발송됩니다',
-                style: renewalStyle(12, FontWeight.w600, color),
-              ),
-            ),
-          ],
+        return Text(
+          off ? '알림이 꺼져 있어요. 홈에서 알림을 켜 주세요' : '설정된 시간에 푸시 알림이 발송돼요',
+          style: renewalStyle(
+            13,
+            off ? FontWeight.w600 : FontWeight.w400,
+            off ? RenewalColors.danger : RenewalColors.faint,
+          ),
         );
       },
     );

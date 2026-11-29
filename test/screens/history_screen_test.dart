@@ -311,7 +311,7 @@ void main() {
         find.byKey(const Key('home-history-link')),
       );
       expect(node.label, contains('11월 10일 화요일'));
-      expect(node.label, contains('오늘 0/1 먹었어요'));
+      expect(node.label, contains('오늘 1번 중 0번 먹었어요'));
       expect(node.label, contains('지난 기록 보기'));
       expect(node, isSemantics(isButton: true, hasTapAction: true));
       handle.dispose();

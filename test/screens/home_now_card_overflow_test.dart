@@ -150,8 +150,8 @@ void main() {
       final remain = tester.getRect(find.text('30분 남음'));
       // 같은 줄.
       expect((chip.center.dy - remain.center.dy).abs(), lessThan(2));
-      // 카드 안쪽 여백(22) 오른쪽 끝.
-      expect(remain.right, closeTo(cardRect(tester).right - 22, 0.5));
+      // 카드 안쪽 여백(20) 오른쪽 끝.
+      expect(remain.right, closeTo(cardRect(tester).right - 20, 0.5));
     });
   });
 
