@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -58,6 +59,49 @@ class DoseSlot {
       count == 1 || !countKnown ? '드실 약이 있어요.' : '드실 약이 $count개 있어요.';
 }
 
+/// 체크하지 않은 약 시각에 자동으로 다시 울리는 1회 알림. (T-261202-110)
+/// 약 시각 [doseDay] [hour]:[minute] 의 [round]번째(1·2) 다시 알림이 [at] 에 울린다.
+class FollowUp {
+  const FollowUp({
+    required this.doseDay,
+    required this.hour,
+    required this.minute,
+    required this.round,
+    required this.at,
+    required this.count,
+  });
+
+  /// 약 시각의 날짜(0시).
+  final DateTime doseDay;
+  final int hour;
+  final int minute;
+
+  /// 1 = 10분 뒤, 2 = 20분 뒤.
+  final int round;
+
+  /// 울릴 시각.
+  final DateTime at;
+
+  /// 아직 안 먹은 약 개수.
+  final int count;
+
+  /// 알림 id. 3000000 + (날짜 번호 % 1000) × 2880 + 하루 중 분 × 2 + (차례 - 1).
+  /// 최대 5879999 — 다른 알림 id(80만·90만·100만~244만 대)와 겹치지 않고 2^27 미만.
+  int get id {
+    final dayNumber = DateTime.utc(
+      doseDay.year,
+      doseDay.month,
+      doseDay.day,
+    ).difference(DateTime.utc(2020)).inDays;
+    return 3000000 +
+        (dayNumber % 1000) * 2880 +
+        (hour * 60 + minute) * 2 +
+        (round - 1);
+  }
+
+  String get body => count == 1 ? '드실 약이 있어요.' : '드실 약이 $count개 있어요.';
+}
+
 /// 「알림 켜기」를 눌렀을 때의 결과. (T-261110-026)
 enum NotificationEnableResult {
   /// 권한을 받았다. 알림이 켜졌다.
@@ -105,10 +149,20 @@ class NotificationService {
 
   /// 앱을 켤 때: 알림을 준비하고, 기기에 걸린 알림을 지금 약 목록과 다시 맞춘다.
   /// 예약이 빠졌거나 기기에서 사라졌어도 여기서 스스로 복구된다. (T-261110-023)
+  ///
+  /// [changes] 는 약 기록이 바뀔 때마다 오는 신호(Hive 상자의 watch). 홈에서 체크하거나
+  /// 체크를 풀면 자동 다시 알림을 지우거나 다시 건다. (T-261202-110)
   static Future<void> initAndSync(
-    Iterable<Medicine> Function() medicines,
-  ) async {
+    Iterable<Medicine> Function() medicines, {
+    Stream<Object?>? changes,
+  }) async {
     _medicines = medicines;
+    if (changes != null) {
+      unawaited(_changesSubscription?.cancel());
+      _changesSubscription = changes.listen((_) {
+        unawaited(refreshFollowUps());
+      });
+    }
     await init();
     await syncAll(medicines());
   }
@@ -276,6 +330,9 @@ class NotificationService {
       presentBadge: true,
       presentSound: true,
       categoryIdentifier: _doseCategoryId,
+      // 집중 모드(수면·방해금지)에서도 약 알림이 보이게 한다. Runner.entitlements 의
+      // com.apple.developer.usernotifications.time-sensitive 권한과 짝이다. (T-261202-110)
+      interruptionLevel: InterruptionLevel.timeSensitive,
     ),
   );
 
@@ -433,6 +490,149 @@ class NotificationService {
     return slots;
   }
 
+  /// 대기 알림 상한(iOS 64건 안쪽). 약 시각 알림 + 자동 다시 알림을 합쳐 이 안에서 건다.
+  static const int _maxPending = 60;
+
+  /// 자동 다시 알림: 약 시각에서 10분 뒤·20분 뒤. (T-261202-110)
+  static const List<int> followUpMinutes = [10, 20];
+
+  /// 자동 다시 알림을 한꺼번에 걸어 둘 최대 건수(가까운 것부터).
+  static const int _followUpMax = 20;
+
+  /// 체크하지 않은 약 시각 → 10분 뒤·20분 뒤 자동 다시 알림. (T-261202-110)
+  /// - 어제·오늘·내일의 약 시각을 본다(자정을 넘는 다시 알림, 앱을 하루 안 열어도
+  ///   내일 것까지). 그 뒤 날짜는 앱을 다시 열 때 채운다.
+  /// - 그 시각에 먹을 약이 모두 체크돼 있으면 걸지 않는다. 일부만 체크했으면
+  ///   남은 개수를 말한다.
+  /// - [now] 뒤에 울릴 것만, 가까운 것부터 [limit] 건까지.
+  static List<FollowUp> planFollowUps(
+    Iterable<Medicine> medicines, {
+    DateTime? now,
+    int limit = _followUpMax,
+  }) {
+    final at = now ?? DateTime.now();
+    final alive = [
+      for (final medicine in medicines)
+        if (medicine.deletedAt == null) medicine,
+    ];
+    final result = <FollowUp>[];
+    for (var offset = -1; offset <= 1; offset++) {
+      final day = DateTime(at.year, at.month, at.day + offset);
+      final untaken = _untakenCounts(alive, day);
+      for (final entry in untaken.entries) {
+        final hour = entry.key ~/ 60;
+        final minute = entry.key % 60;
+        for (var round = 1; round <= followUpMinutes.length; round++) {
+          // 달력 계산(분을 더함) — 자정을 넘으면 다음 날로 넘어간다.
+          final fireAt = DateTime(
+            day.year,
+            day.month,
+            day.day,
+            hour,
+            minute + followUpMinutes[round - 1],
+          );
+          if (!fireAt.isAfter(at)) continue;
+          result.add(
+            FollowUp(
+              doseDay: day,
+              hour: hour,
+              minute: minute,
+              round: round,
+              at: fireAt,
+              count: entry.value,
+            ),
+          );
+        }
+      }
+    }
+    result.sort((a, b) {
+      final byTime = a.at.compareTo(b.at);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+    return result.take(limit < 0 ? 0 : limit).toList();
+  }
+
+  /// 끝나는 약의 한 번 알림 중 이 시간 안에 울릴 것은 자동 다시 알림보다 먼저 자리를 잡는다.
+  static const Duration _nearOneOffWindow = Duration(hours: 48);
+
+  /// 대기 알림 [_maxPending] 자리를 나눈다. (T-261202-110)
+  /// 1. 매일·요일 되풀이 알림(자를 수 없다)
+  /// 2. 48시간 안에 울릴 끝나는 약의 한 번 알림 — 약 먹을 시각 알림이 다시 알림 때문에
+  ///    빠지지 않게
+  /// 3. 자동 다시 알림(가까운 것부터, 최대 [_followUpMax])
+  /// 4. 나머지 한 번 알림(가까운 것부터, 남은 자리만)
+  /// 되풀이 알림만으로 상한을 넘는 경우가 아니면 합계는 [_maxPending] 이하다.
+  static ({List<DoseSlot> slots, List<FollowUp> followUps}) planAlarms(
+    Iterable<Medicine> medicines, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final list = medicines.toList();
+    // 한 번 알림은 가까운 것부터 늘어서 있다 — 상한까지 잡아 두고 48시간 안의 것을 센다.
+    final full = planSlots(list, now: at, maxPending: _maxPending);
+    final until = at.add(_nearOneOffWindow);
+    var reserved = 0;
+    for (final slot in full) {
+      final date = slot.date;
+      if (date == null) {
+        reserved++;
+        continue;
+      }
+      final when = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        slot.hour,
+        slot.minute,
+      );
+      if (!when.isAfter(until)) reserved++;
+    }
+    final room = _maxPending - reserved;
+    final followUps = planFollowUps(
+      list,
+      now: at,
+      limit: room <= 0 ? 0 : (room < _followUpMax ? room : _followUpMax),
+    );
+    final slots = planSlots(
+      list,
+      now: at,
+      maxPending: _maxPending - followUps.length,
+    );
+    return (slots: slots, followUps: followUps);
+  }
+
+  /// 그 날 하루 중 분 → 아직 안 먹은 약 개수(0 인 시각은 없다). 휴지통 약은 뺀 목록을 받는다.
+  static Map<int, int> _untakenCounts(List<Medicine> alive, DateTime day) {
+    final untaken = <int, int>{};
+    for (final medicine in alive) {
+      if (!medicine.isActiveOn(day)) continue;
+      if (!medicine.isOnWeekday(day.weekday)) continue;
+      final minutes = {for (final t in medicine.times) t.hour * 60 + t.minute};
+      for (final minuteOfDay in minutes) {
+        final key = Medicine.recordKey(
+          day,
+          minuteOfDay ~/ 60,
+          minuteOfDay % 60,
+        );
+        if (medicine.takenRecords.contains(key)) continue;
+        untaken[minuteOfDay] = (untaken[minuteOfDay] ?? 0) + 1;
+      }
+    }
+    return untaken;
+  }
+
+  /// 마지막 맞추기에서 자동 다시 알림에 내어 준 자리. 체크로 다시 맞출 때도 이만큼만 건다.
+  static int _followUpRoom = _followUpMax;
+
+  static bool _followUpRefreshQueued = false;
+
+  /// 약 기록이 바뀔 때마다 오는 신호(Hive 상자 watch). [initAndSync] 에서 받는다.
+  static StreamSubscription<Object?>? _changesSubscription;
+
+  /// 이 앱이 걸어 둔 자동 다시 알림(id → 알림). 이미 울려 알림창에 떠 있는 것도
+  /// 남겨 두어, 그 약을 체크하면 알림창에서도 지운다.
+  static final Map<int, FollowUp> _followUps = <int, FollowUp>{};
+
   /// 알림 계획의 「지금」. 시험에서 바꾼다. (T-261110-042)
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
@@ -454,10 +654,20 @@ class NotificationService {
   ///   스스로 복구되지 않는다.
   static Future<void> syncAll(Iterable<Medicine> medicines) {
     final List<DoseSlot> plan;
+    final List<FollowUp> followUps;
+    final bool Function(FollowUp) isTaken;
     try {
       // 약 목록은 부른 순간의 것으로 굳힌다.
       final now = clock();
-      plan = planSlots(medicines, now: now);
+      final alarms = planAlarms(medicines, now: now);
+      plan = alarms.slots;
+      followUps = alarms.followUps;
+      // 체크를 풀어 다시 알림이 늘어도 상한을 넘지 않게, 남은 자리만큼만 쓰게 한다.
+      final free = _maxPending - plan.length;
+      _followUpRoom = free < 0
+          ? 0
+          : (free < _followUpMax ? free : _followUpMax);
+      isTaken = _takenCheck(medicines);
       _lastSyncDay = DateTime(now.year, now.month, now.day);
     } catch (e, st) {
       debugPrint('[NotificationService.syncAll] plan failed: $e\n$st');
@@ -467,7 +677,7 @@ class NotificationService {
     Future<void> apply() async {
       // 더 새 요청이 뒤에 줄 서 있으면 그쪽이 맞춘다.
       if (generation != _syncGeneration) return;
-      await _applyIfReady(plan);
+      await _applyIfReady(plan, followUps, isTaken);
     }
 
     // 한 번에 하나씩: 앞선 맞추기가 끝난 뒤에 건다.
@@ -492,7 +702,11 @@ class NotificationService {
   }
 
   /// 예외를 던지지 않는다 — 던지면 뒤에 줄 선 맞추기가 모두 같은 예외로 끝난다.
-  static Future<void> _applyIfReady(List<DoseSlot> plan) async {
+  static Future<void> _applyIfReady(
+    List<DoseSlot> plan,
+    List<FollowUp> followUps,
+    bool Function(FollowUp) isTaken,
+  ) async {
     try {
       final ready = _initFuture;
       if (ready == null) return;
@@ -500,6 +714,9 @@ class NotificationService {
       if (!_initialized) return;
       // 걸어 둔 것만 지운다. 이미 울려서 알림창에 떠 있는 알림은 남긴다.
       await _plugin.cancelAllPendingNotifications();
+      // 아직 안 울린 다시 알림은 방금 지워졌다. 이미 떠 있는 것만 기억해 둔다.
+      final now = clock();
+      _followUps.removeWhere((_, followUp) => followUp.at.isAfter(now));
     } catch (e, st) {
       // 못 지웠으면 새로 걸지 않는다 — 옛 알림과 겹쳐 두 번 울린다.
       debugPrint('[NotificationService.syncAll] failed: $e\n$st');
@@ -558,7 +775,25 @@ class NotificationService {
         );
       }
     }
-    // 맞추기가 대기 알림을 모두 지운 뒤, 아직 안 지난 다시 알림만 다시 건다.
+    await _restoreSnoozes();
+    // 체크하지 않은 약 시각의 자동 다시 알림. (T-261202-110)
+    await _replaceFollowUps(followUps, isTaken);
+  }
+
+  /// 다시 알림의 약 시각에 먹을 약이 모두 체크됐는가. 부를 때의 기록을 본다.
+  static bool Function(FollowUp) _takenCheck(Iterable<Medicine> medicines) {
+    final alive = [
+      for (final medicine in medicines)
+        if (medicine.deletedAt == null) medicine,
+    ];
+    return (followUp) {
+      final untaken = _untakenCounts(alive, followUp.doseDay);
+      return (untaken[followUp.hour * 60 + followUp.minute] ?? 0) == 0;
+    };
+  }
+
+  /// 맞추기가 대기 알림을 모두 지운 뒤, 아직 안 지난 「10분 뒤 다시」만 다시 건다.
+  static Future<void> _restoreSnoozes() async {
     // 목록 읽기는 _init 에서 끝냈다. 여기서 새 저장소 퓨처를 기다리지 않는다.
     if (!_snoozesReady) return;
     final now = clock();
@@ -574,6 +809,117 @@ class NotificationService {
         );
       }
     }
+  }
+
+  /// 약을 체크하거나 체크를 풀었을 때 부른다. 체크한 약 시각의 자동 다시 알림을
+  /// 지우고(이미 떠 있는 것도), 체크를 풀었으면 다시 건다. (T-261202-110)
+  /// 맞추기와 같은 줄에 선다. 앱을 켤 때 약 목록을 받은 적이 없으면 아무것도 하지 않는다.
+  static Future<void> refreshFollowUps() {
+    final medicines = _medicines;
+    if (medicines == null) return _syncTail ?? Future<void>.value();
+    // 아직 시작 안 한 다시 맞추기가 줄에 있으면 그게 최신 기록을 본다(백업 복원처럼
+    // 약이 한꺼번에 바뀌어도 한 번만 맞춘다).
+    final queued = _syncTail;
+    if (_followUpRefreshQueued && queued != null) return queued;
+    _followUpRefreshQueued = true;
+    Future<void> apply() async {
+      _followUpRefreshQueued = false;
+      try {
+        final ready = _initFuture;
+        if (ready == null) return;
+        await ready;
+        if (!_initialized) return;
+        // 계획은 차례가 왔을 때의 기록으로 잡는다.
+        final list = medicines().toList();
+        final followUps = planFollowUps(
+          list,
+          now: clock(),
+          limit: _followUpRoom,
+        );
+        await _replaceFollowUps(followUps, _takenCheck(list));
+      } catch (e, st) {
+        debugPrint('[NotificationService.followUp] failed: $e\n$st');
+      }
+    }
+
+    final previous = _syncTail;
+    return _syncTail = previous == null
+        ? apply()
+        : previous.then((_) => apply());
+  }
+
+  /// 걸어 둔 자동 다시 알림을 [followUps] 로 바꾼다.
+  /// - 빠진 것 중 아직 안 울린 것은 지운다.
+  /// - 이미 울려 떠 있는 것은 그 약을 다 체크했을 때만 알림창에서 지운다.
+  /// - 같은 약 시각의 「10분 뒤 다시」와 10분 안으로 겹치는 것은 두 번 울리지 않게 뺀다.
+  static Future<void> _replaceFollowUps(
+    List<FollowUp> followUps,
+    bool Function(FollowUp) isTaken,
+  ) async {
+    final wanted = [
+      for (final followUp in followUps)
+        if (!_overlapsSnooze(followUp)) followUp,
+    ];
+    final wantedIds = {for (final followUp in wanted) followUp.id};
+    final now = clock();
+    // 하루 넘게 지난 것은 더 기억하지 않는다(알림창에서는 사용자가 지운다).
+    final stale = now.subtract(const Duration(days: 1));
+    _followUps.removeWhere(
+      (id, followUp) => !wantedIds.contains(id) && followUp.at.isBefore(stale),
+    );
+    for (final entry in _followUps.entries.toList()) {
+      if (wantedIds.contains(entry.key)) continue;
+      final pending = entry.value.at.isAfter(now);
+      if (!pending && !isTaken(entry.value)) continue;
+      try {
+        // cancel 은 대기 중인 것과 이미 떠 있는 것을 함께 지운다.
+        await _plugin.cancel(id: entry.key);
+        _followUps.remove(entry.key);
+      } catch (e, st) {
+        debugPrint(
+          '[NotificationService.followUp] cancel ${entry.key} failed: $e\n$st',
+        );
+      }
+    }
+    for (final followUp in wanted) {
+      assert(followUp.id >= 0 && followUp.id < _maxNotificationId);
+      final at = followUp.at;
+      try {
+        // 같은 id 로 다시 걸면 바뀐 개수(일부만 체크)로 덮어쓴다.
+        await _plugin.zonedSchedule(
+          id: followUp.id,
+          title: '약먹자 💊',
+          body: followUp.body,
+          scheduledDate: tz.TZDateTime(
+            tz.local,
+            at.year,
+            at.month,
+            at.day,
+            at.hour,
+            at.minute,
+          ),
+          notificationDetails: _notificationDetails,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          payload: _dosePayload(followUp.hour, followUp.minute),
+        );
+        _followUps[followUp.id] = followUp;
+      } catch (e, st) {
+        debugPrint(
+          '[NotificationService.followUp] schedule ${followUp.id} failed: $e\n$st',
+        );
+      }
+    }
+  }
+
+  /// 같은 약 시각의 「10분 뒤 다시」가 이 다시 알림과 10분이 안 되게 붙어 울리는가.
+  /// (예: 08:03 에 미루면 08:13 — 08:10·08:20 자동 다시 알림을 뺀다.) (T-261202-110)
+  static bool _overlapsSnooze(FollowUp followUp) {
+    final payload = _dosePayload(followUp.hour, followUp.minute);
+    for (final snooze in _snoozes) {
+      if (snooze.payload != payload) continue;
+      if (snooze.at.difference(followUp.at).abs() < _snoozeLead) return true;
+    }
+    return false;
   }
 
   /// 다음 해당 ISO 요일(1=월 … 7=일)의 지정 시:분 (현재 이후).
@@ -660,10 +1006,19 @@ class NotificationService {
     if (dose == null) return;
     switch (response.actionId) {
       case _takeActionId:
-        _markDoseTaken(dose.$1, dose.$2);
+        _markDoseTaken(
+          dose.$1,
+          dose.$2,
+          doseDay: _followUpDoseDay(response.id, dose.$1, dose.$2),
+        );
       case _snoozeActionId:
         await _snoozeDose(dose.$1, dose.$2);
+      default:
+        return;
     }
+    // 먹음 → 그 시각의 자동 다시 알림을 지운다. 미룸 → 같은 분의 자동 다시 알림을 뺀다.
+    // 기다리지 않는다 — 앱을 켜는 중(_init 안)이면 준비가 끝나야 줄이 풀린다. (T-261202-110)
+    unawaited(refreshFollowUps());
   }
 
   /// `dose:HH:mm`. 시각이 아니면 null.
@@ -677,19 +1032,56 @@ class NotificationService {
     return (hour, minute);
   }
 
-  /// 「먹었어요」. 오늘 그 시각의 안 먹은 약을 모두 먹음으로 남긴다.
-  /// 지금 시각이 그 약 시각보다 이르면 지난 날 알림이라 아무것도 하지 않는다.
-  static void _markDoseTaken(int hour, int minute) {
+  /// 자동 다시 알림 id 에서 원래 약 시각의 날짜를 푼다. 다시 알림이 아니거나,
+  /// id 가 [hour]:[minute] 과 맞지 않거나, 어제·오늘이 아니면 null. (T-261202-110)
+  /// payload(`dose:HH:mm`)는 그대로 두고 id 로 푼다 — id 에 날짜 번호(% 1000)가 들어 있다.
+  static DateTime? _followUpDoseDay(int? id, int hour, int minute) {
+    if (id == null) return null;
+    final rest = id - 3000000;
+    if (rest < 0 || rest >= 1000 * 2880) return null;
+    final minuteOfDay = (rest % 2880) ~/ 2;
+    if (minuteOfDay != hour * 60 + minute) return null;
     final now = clock();
-    // 지금이 약 시각보다 이르면 어제 알림이다. 오늘 기록으로 남기지 않는다.
-    if (now.hour * 60 + now.minute < hour * 60 + minute) return;
+    // 다시 알림은 약 시각에서 길어야 20분 뒤라, 어제·오늘 약 시각만 본다.
+    for (var back = 0; back <= 1; back++) {
+      final day = DateTime(now.year, now.month, now.day - back);
+      final followUp = FollowUp(
+        doseDay: day,
+        hour: hour,
+        minute: minute,
+        round: rest % 2 + 1,
+        at: day,
+        count: 1,
+      );
+      if (followUp.id == id) return day;
+    }
+    return null;
+  }
+
+  /// 「먹었어요」. 그 날(기본은 오늘) 그 시각의 안 먹은 약을 모두 먹음으로 남긴다.
+  /// - [doseDay] 가 없으면 오늘: 지금 시각이 그 약 시각보다 이르면 지난 날 알림이라
+  ///   아무것도 하지 않는다.
+  /// - [doseDay] 가 있으면(자정을 넘은 다시 알림) 그 날 기록으로 남긴다. (T-261202-110)
+  static void _markDoseTaken(int hour, int minute, {DateTime? doseDay}) {
+    final now = clock();
+    final DateTime day;
+    if (doseDay != null) {
+      day = DateTime(doseDay.year, doseDay.month, doseDay.day);
+      // 아직 오지 않은 약 시각은 남기지 않는다.
+      if (DateTime(day.year, day.month, day.day, hour, minute).isAfter(now)) {
+        return;
+      }
+    } else {
+      // 지금이 약 시각보다 이르면 어제 알림이다. 오늘 기록으로 남기지 않는다.
+      if (now.hour * 60 + now.minute < hour * 60 + minute) return;
+      day = DateTime(now.year, now.month, now.day);
+    }
     final medicines = _medicines?.call();
     if (medicines == null) return;
-    final day = DateTime(now.year, now.month, now.day);
     for (final medicine in medicines) {
       if (medicine.deletedAt != null) continue;
       if (!medicine.isActiveOn(day)) continue;
-      if (!medicine.isOnWeekday(now.weekday)) continue;
+      if (!medicine.isOnWeekday(day.weekday)) continue;
       for (final time in medicine.times) {
         if (time.hour != hour || time.minute != minute) continue;
         medicine.markTakenOn(day, time);
@@ -830,6 +1222,23 @@ class NotificationService {
     _prefs = null;
     _snoozes.clear();
     _snoozesReady = false;
+    _followUps.clear();
+    _followUpRoom = _followUpMax;
+    _followUpRefreshQueued = false;
+    unawaited(_changesSubscription?.cancel());
+    _changesSubscription = null;
+  }
+
+  /// 줄 선 맞추기·자동 다시 알림 맞추기가 모두 끝날 때까지 기다린다.
+  @visibleForTesting
+  static Future<void> settleSyncForTest() async {
+    await _responseChain;
+    while (true) {
+      final tail = _syncTail;
+      if (tail == null) return;
+      await tail;
+      if (identical(tail, _syncTail)) return;
+    }
   }
 }
 

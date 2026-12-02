@@ -114,6 +114,8 @@ void _startDeferredColdStartWork() {
           'NotificationService.initAndSync',
           () => NotificationService.initAndSync(
             () => Hive.box<Medicine>(medicineBoxName).values,
+            // 약을 체크하면 그 시각의 자동 다시 알림을 지운다. (T-261202-110)
+            changes: Hive.box<Medicine>(medicineBoxName).watch(),
           ),
         );
       }
