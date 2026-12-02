@@ -552,6 +552,55 @@ class NotificationService {
     return result.take(limit < 0 ? 0 : limit).toList();
   }
 
+  /// 끝나는 약의 한 번 알림 중 이 시간 안에 울릴 것은 자동 다시 알림보다 먼저 자리를 잡는다.
+  static const Duration _nearOneOffWindow = Duration(hours: 48);
+
+  /// 대기 알림 [_maxPending] 자리를 나눈다. (T-261202-110)
+  /// 1. 매일·요일 되풀이 알림(자를 수 없다)
+  /// 2. 48시간 안에 울릴 끝나는 약의 한 번 알림 — 약 먹을 시각 알림이 다시 알림 때문에
+  ///    빠지지 않게
+  /// 3. 자동 다시 알림(가까운 것부터, 최대 [_followUpMax])
+  /// 4. 나머지 한 번 알림(가까운 것부터, 남은 자리만)
+  /// 되풀이 알림만으로 상한을 넘는 경우가 아니면 합계는 [_maxPending] 이하다.
+  static ({List<DoseSlot> slots, List<FollowUp> followUps}) planAlarms(
+    Iterable<Medicine> medicines, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    final list = medicines.toList();
+    // 한 번 알림은 가까운 것부터 늘어서 있다 — 상한까지 잡아 두고 48시간 안의 것을 센다.
+    final full = planSlots(list, now: at, maxPending: _maxPending);
+    final until = at.add(_nearOneOffWindow);
+    var reserved = 0;
+    for (final slot in full) {
+      final date = slot.date;
+      if (date == null) {
+        reserved++;
+        continue;
+      }
+      final when = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        slot.hour,
+        slot.minute,
+      );
+      if (!when.isAfter(until)) reserved++;
+    }
+    final room = _maxPending - reserved;
+    final followUps = planFollowUps(
+      list,
+      now: at,
+      limit: room <= 0 ? 0 : (room < _followUpMax ? room : _followUpMax),
+    );
+    final slots = planSlots(
+      list,
+      now: at,
+      maxPending: _maxPending - followUps.length,
+    );
+    return (slots: slots, followUps: followUps);
+  }
+
   /// 그 날 하루 중 분 → 아직 안 먹은 약 개수(0 인 시각은 없다). 휴지통 약은 뺀 목록을 받는다.
   static Map<int, int> _untakenCounts(List<Medicine> alive, DateTime day) {
     final untaken = <int, int>{};
@@ -610,20 +659,9 @@ class NotificationService {
     try {
       // 약 목록은 부른 순간의 것으로 굳힌다.
       final now = clock();
-      // 되풀이 알림은 자를 수 없다. 남는 자리에서 자동 다시 알림(가까운 것)을 먼저
-      // 잡고, 끝나는 약의 한 번 알림은 그 나머지 자리에 건다. (T-261202-110)
-      final repeating = planSlots(medicines, now: now, maxPending: 0).length;
-      final room = _maxPending - repeating;
-      followUps = planFollowUps(
-        medicines,
-        now: now,
-        limit: room < _followUpMax ? room : _followUpMax,
-      );
-      plan = planSlots(
-        medicines,
-        now: now,
-        maxPending: _maxPending - followUps.length,
-      );
+      final alarms = planAlarms(medicines, now: now);
+      plan = alarms.slots;
+      followUps = alarms.followUps;
       // 체크를 풀어 다시 알림이 늘어도 상한을 넘지 않게, 남은 자리만큼만 쓰게 한다.
       final free = _maxPending - plan.length;
       _followUpRoom = free < 0
@@ -813,23 +851,14 @@ class NotificationService {
   /// 걸어 둔 자동 다시 알림을 [followUps] 로 바꾼다.
   /// - 빠진 것 중 아직 안 울린 것은 지운다.
   /// - 이미 울려 떠 있는 것은 그 약을 다 체크했을 때만 알림창에서 지운다.
-  /// - 같은 약 시각의 「10분 뒤 다시」가 같은 분에 걸려 있으면 두 번 울리지 않게 뺀다.
+  /// - 같은 약 시각의 「10분 뒤 다시」와 10분 안으로 겹치는 것은 두 번 울리지 않게 뺀다.
   static Future<void> _replaceFollowUps(
     List<FollowUp> followUps,
     bool Function(FollowUp) isTaken,
   ) async {
-    bool snoozedSameMinute(FollowUp followUp) => _snoozes.any(
-      (snooze) =>
-          snooze.payload == _dosePayload(followUp.hour, followUp.minute) &&
-          snooze.at.year == followUp.at.year &&
-          snooze.at.month == followUp.at.month &&
-          snooze.at.day == followUp.at.day &&
-          snooze.at.hour == followUp.at.hour &&
-          snooze.at.minute == followUp.at.minute,
-    );
     final wanted = [
       for (final followUp in followUps)
-        if (!snoozedSameMinute(followUp)) followUp,
+        if (!_overlapsSnooze(followUp)) followUp,
     ];
     final wantedIds = {for (final followUp in wanted) followUp.id};
     final now = clock();
@@ -880,6 +909,17 @@ class NotificationService {
         );
       }
     }
+  }
+
+  /// 같은 약 시각의 「10분 뒤 다시」가 이 다시 알림과 10분이 안 되게 붙어 울리는가.
+  /// (예: 08:03 에 미루면 08:13 — 08:10·08:20 자동 다시 알림을 뺀다.) (T-261202-110)
+  static bool _overlapsSnooze(FollowUp followUp) {
+    final payload = _dosePayload(followUp.hour, followUp.minute);
+    for (final snooze in _snoozes) {
+      if (snooze.payload != payload) continue;
+      if (snooze.at.difference(followUp.at).abs() < _snoozeLead) return true;
+    }
+    return false;
   }
 
   /// 다음 해당 ISO 요일(1=월 … 7=일)의 지정 시:분 (현재 이후).
@@ -966,7 +1006,11 @@ class NotificationService {
     if (dose == null) return;
     switch (response.actionId) {
       case _takeActionId:
-        _markDoseTaken(dose.$1, dose.$2);
+        _markDoseTaken(
+          dose.$1,
+          dose.$2,
+          doseDay: _followUpDoseDay(response.id, dose.$1, dose.$2),
+        );
       case _snoozeActionId:
         await _snoozeDose(dose.$1, dose.$2);
       default:
@@ -988,19 +1032,56 @@ class NotificationService {
     return (hour, minute);
   }
 
-  /// 「먹었어요」. 오늘 그 시각의 안 먹은 약을 모두 먹음으로 남긴다.
-  /// 지금 시각이 그 약 시각보다 이르면 지난 날 알림이라 아무것도 하지 않는다.
-  static void _markDoseTaken(int hour, int minute) {
+  /// 자동 다시 알림 id 에서 원래 약 시각의 날짜를 푼다. 다시 알림이 아니거나,
+  /// id 가 [hour]:[minute] 과 맞지 않거나, 어제·오늘이 아니면 null. (T-261202-110)
+  /// payload(`dose:HH:mm`)는 그대로 두고 id 로 푼다 — id 에 날짜 번호(% 1000)가 들어 있다.
+  static DateTime? _followUpDoseDay(int? id, int hour, int minute) {
+    if (id == null) return null;
+    final rest = id - 3000000;
+    if (rest < 0 || rest >= 1000 * 2880) return null;
+    final minuteOfDay = (rest % 2880) ~/ 2;
+    if (minuteOfDay != hour * 60 + minute) return null;
     final now = clock();
-    // 지금이 약 시각보다 이르면 어제 알림이다. 오늘 기록으로 남기지 않는다.
-    if (now.hour * 60 + now.minute < hour * 60 + minute) return;
+    // 다시 알림은 약 시각에서 길어야 20분 뒤라, 어제·오늘 약 시각만 본다.
+    for (var back = 0; back <= 1; back++) {
+      final day = DateTime(now.year, now.month, now.day - back);
+      final followUp = FollowUp(
+        doseDay: day,
+        hour: hour,
+        minute: minute,
+        round: rest % 2 + 1,
+        at: day,
+        count: 1,
+      );
+      if (followUp.id == id) return day;
+    }
+    return null;
+  }
+
+  /// 「먹었어요」. 그 날(기본은 오늘) 그 시각의 안 먹은 약을 모두 먹음으로 남긴다.
+  /// - [doseDay] 가 없으면 오늘: 지금 시각이 그 약 시각보다 이르면 지난 날 알림이라
+  ///   아무것도 하지 않는다.
+  /// - [doseDay] 가 있으면(자정을 넘은 다시 알림) 그 날 기록으로 남긴다. (T-261202-110)
+  static void _markDoseTaken(int hour, int minute, {DateTime? doseDay}) {
+    final now = clock();
+    final DateTime day;
+    if (doseDay != null) {
+      day = DateTime(doseDay.year, doseDay.month, doseDay.day);
+      // 아직 오지 않은 약 시각은 남기지 않는다.
+      if (DateTime(day.year, day.month, day.day, hour, minute).isAfter(now)) {
+        return;
+      }
+    } else {
+      // 지금이 약 시각보다 이르면 어제 알림이다. 오늘 기록으로 남기지 않는다.
+      if (now.hour * 60 + now.minute < hour * 60 + minute) return;
+      day = DateTime(now.year, now.month, now.day);
+    }
     final medicines = _medicines?.call();
     if (medicines == null) return;
-    final day = DateTime(now.year, now.month, now.day);
     for (final medicine in medicines) {
       if (medicine.deletedAt != null) continue;
       if (!medicine.isActiveOn(day)) continue;
-      if (!medicine.isOnWeekday(now.weekday)) continue;
+      if (!medicine.isOnWeekday(day.weekday)) continue;
       for (final time in medicine.times) {
         if (time.hour != hour || time.minute != minute) continue;
         medicine.markTakenOn(day, time);

@@ -434,6 +434,140 @@ void main() {
         lessThanOrEqualTo(60),
       );
     });
+
+    // ── 2차(아테나 검수 보류분) ──
+
+    test('되풀이 50 + 10:00 항생제여도 10:00 약 시각 알림이 걸린다', () async {
+      for (var i = 0; i < 50; i++) {
+        await box.add(med('약$i', 6 + i ~/ 60, i % 60));
+      }
+      await box.add(med('항생제', 10, 0, endDate: DateTime(2099, 6, 15 + 6)));
+      await boot(TargetPlatform.iOS, at(0, 30));
+
+      // 48시간 안의 10:00 두 번은 다시 알림보다 먼저 자리를 잡는다.
+      expect(
+        center.onceAlarms,
+        containsAll([
+          '2099-06-15 10:00 드실 약이 있어요.',
+          '2099-06-16 10:00 드실 약이 있어요.',
+        ]),
+      );
+      expect(center.pending.length - center.onceAlarms.length, 50);
+      expect(center.followUps, hasLength(60 - 50 - 2));
+      expect(
+        center.pending.length + center.followUps.length,
+        lessThanOrEqualTo(60),
+      );
+    });
+
+    test('자정을 넘은 다시 알림의 「먹었어요」는 원래 날짜 기록으로 남는다', () async {
+      await box.add(med('수면제', 23, 50));
+      await boot(TargetPlatform.iOS, at(23, 50));
+      now = at(0, 2, plusDays: 1);
+
+      await center.deliverResponse(
+        notificationResponseType: 1,
+        actionId: 'take',
+        payload: 'dose:23:50',
+        id: followUpId(23, 50, 1), // 6/16 00:00 에 울린 6/15 23:50 다시 알림
+      );
+      await NotificationService.settleSyncForTest();
+
+      expect(box.values.single.takenRecords, [taken(day, 23, 50)]);
+      // 그 날의 남은 다시 알림(00:10)도 지운다.
+      expect(center.followUps.containsKey(followUpId(23, 50, 2)), isFalse);
+    });
+
+    test('자정을 넘겨도 다시 알림이 아닌 어제 알림의 「먹었어요」는 남기지 않는다', () async {
+      await box.add(med('수면제', 23, 50));
+      await boot(TargetPlatform.iOS, at(23, 50));
+      now = at(0, 2, plusDays: 1);
+
+      await center.deliverResponse(
+        notificationResponseType: 1,
+        actionId: 'take',
+        payload: 'dose:23:50',
+        id: 900000 + (23 * 60 + 50) * 10, // 매일 23:50 약 시각 알림
+      );
+      await NotificationService.settleSyncForTest();
+
+      expect(box.values.single.takenRecords, isEmpty);
+    });
+
+    test('「10분 뒤 다시」와 10분 안으로 붙는 자동 다시 알림은 모두 뺀다', () async {
+      await box.add(med('혈압약', 8, 0));
+      await boot(TargetPlatform.iOS, at(8, 0));
+      now = at(8, 3);
+
+      await center.deliverResponse(
+        notificationResponseType: 1,
+        actionId: 'snooze10',
+        payload: 'dose:08:00',
+      );
+      await NotificationService.settleSyncForTest();
+
+      // 미루기 08:13 — 08:10(3분 앞)·08:20(7분 뒤) 은 빠진다.
+      expect(center.pending.containsKey(800000 + 8 * 60 + 13), isTrue);
+      expect(center.followUpAlarms, [
+        '2099-06-16 08:10 dose:08:00 드실 약이 있어요.',
+        '2099-06-16 08:20 dose:08:00 드실 약이 있어요.',
+      ]);
+
+      // 다시 맞춰도 겹치지 않는다.
+      await NotificationService.syncAll(box.values);
+      await NotificationService.settleSyncForTest();
+      expect(center.followUps.containsKey(followUpId(8, 0, 1)), isFalse);
+      expect(center.followUps.containsKey(followUpId(8, 0, 2)), isFalse);
+    });
+  });
+
+  group('planAlarms — 자리 나누기', () {
+    int total(({List<DoseSlot> slots, List<FollowUp> followUps}) plan) =>
+        plan.slots.length + plan.followUps.length;
+
+    test('48시간 안의 끝나는 약 알림 → 다시 알림 → 나머지 한 번 알림 순', () {
+      final plan = NotificationService.planAlarms([
+        med('혈압약', 8, 0),
+        med('항생제', 21, 0, endDate: DateTime(2099, 6, 15 + 100)),
+      ], now: at(7, 0));
+
+      expect(plan.followUps, hasLength(8));
+      expect(plan.slots.where((s) => s.date == null), hasLength(1));
+      expect(plan.slots.where((s) => s.date != null), hasLength(60 - 1 - 8));
+      expect(total(plan), 60);
+    });
+
+    test('되풀이 알림이 많아도 48시간 안의 약 시각 알림은 빠지지 않고 합계는 60 이하다', () {
+      // 48시간 안의 약 시각은 최대 4건(10:00·22:00 × 2일) — 되풀이 56 + 4 = 60 까지.
+      for (final repeating in [0, 1, 30, 50, 55, 56]) {
+        for (final start in [at(0, 30), at(9, 59), at(10, 1), at(23, 59)]) {
+          final medicines = [
+            for (var i = 0; i < repeating; i++)
+              med('약$i', 6 + i ~/ 60, i % 60),
+            med('항생제', 10, 0, endDate: DateTime(2099, 6, 15 + 30)),
+            med('소염제', 22, 0, endDate: DateTime(2099, 6, 15 + 30)),
+          ];
+          final plan = NotificationService.planAlarms(medicines, now: start);
+          final reason = '되풀이 $repeating, 지금 ${start.hour}:${start.minute}';
+          expect(total(plan), lessThanOrEqualTo(60), reason: reason);
+
+          final until = start.add(const Duration(hours: 48));
+          final near = <DateTime>[];
+          for (var d = 0; d <= 3; d++) {
+            for (final hour in [10, 22]) {
+              final when = DateTime(day.year, day.month, day.day + d, hour);
+              if (when.isAfter(start) && !when.isAfter(until)) near.add(when);
+            }
+          }
+          final once = {
+            for (final s in plan.slots)
+              if (s.date != null)
+                DateTime(s.date!.year, s.date!.month, s.date!.day, s.hour),
+          };
+          expect(once, containsAll(near), reason: reason);
+        }
+      }
+    });
   });
 
   group('Time Sensitive 권한', () {
