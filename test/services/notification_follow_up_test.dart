@@ -141,11 +141,11 @@ void main() {
     });
 
     test('가까운 것부터 limit 건까지만', () {
-      final plan = NotificationService.planFollowUps([
-        med('A', 8, 0),
-        med('B', 12, 0),
-        med('C', 18, 0),
-      ], now: at(7, 0), limit: 3);
+      final plan = NotificationService.planFollowUps(
+        [med('A', 8, 0), med('B', 12, 0), med('C', 18, 0)],
+        now: at(7, 0),
+        limit: 3,
+      );
 
       expect(describe(plan), [
         '6/15 08:10 ←08:00 #1 드실 약이 있어요.',
@@ -346,10 +346,7 @@ void main() {
       await box.add(med('혈압약', 8, 0));
       await box.add(med('비타민', 8, 0));
       await boot(TargetPlatform.iOS, at(8, 0));
-      expect(
-        center.followUps[followUpId(8, 0, 1)]?.body,
-        '드실 약이 2개 있어요.',
-      );
+      expect(center.followUps[followUpId(8, 0, 1)]?.body, '드실 약이 2개 있어요.');
 
       box.values.first.markTakenOn(day, DoseTime(hour: 8, minute: 0));
       await settle();
@@ -421,9 +418,7 @@ void main() {
 
     test('끝나는 약의 한 번 알림은 다시 알림을 뺀 자리까지만 건다', () async {
       await box.add(med('혈압약', 8, 0));
-      await box.add(
-        med('항생제', 21, 0, endDate: DateTime(2099, 6, 15 + 100)),
-      );
+      await box.add(med('항생제', 21, 0, endDate: DateTime(2099, 6, 15 + 100)));
       await boot(TargetPlatform.iOS, at(7, 0));
 
       // 다시 알림: 08:00·21:00 × 오늘·내일 × 2번 = 8건.
@@ -542,8 +537,7 @@ void main() {
       for (final repeating in [0, 1, 30, 50, 55, 56]) {
         for (final start in [at(0, 30), at(9, 59), at(10, 1), at(23, 59)]) {
           final medicines = [
-            for (var i = 0; i < repeating; i++)
-              med('약$i', 6 + i ~/ 60, i % 60),
+            for (var i = 0; i < repeating; i++) med('약$i', 6 + i ~/ 60, i % 60),
             med('항생제', 10, 0, endDate: DateTime(2099, 6, 15 + 30)),
             med('소염제', 22, 0, endDate: DateTime(2099, 6, 15 + 30)),
           ];
