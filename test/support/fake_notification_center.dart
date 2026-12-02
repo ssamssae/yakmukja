@@ -20,6 +20,28 @@ class FakeNotificationCenter {
   /// 알림 id → 걸린 알림.
   final pending = <int, FakeAlarm>{};
 
+  /// 자동 다시 알림(id 300만~588만 대). 약 시각 알림 목록([pending]·[alarms])과
+  /// 따로 둔다 — 약 시각 알림을 보는 시험이 다시 알림에 흔들리지 않게. (T-261202-110)
+  final followUps = <int, FakeAlarm>{};
+
+  /// 지운 알림 id(차례대로). cancel 로 지운 것만.
+  final cancelledIds = <int>[];
+
+  static bool isFollowUpId(int id) => id >= 3000000 && id < 6000000;
+
+  /// 걸려 있는 자동 다시 알림을 이른 시각부터 「yyyy-MM-dd HH:mm payload 본문」으로.
+  List<String> get followUpAlarms {
+    final sorted = followUps.values.toList()
+      ..sort((a, b) => a.at!.compareTo(b.at!));
+    String two(int n) => n.toString().padLeft(2, '0');
+    return [
+      for (final alarm in sorted)
+        '${alarm.at!.year}-${two(alarm.at!.month)}-${two(alarm.at!.day)} '
+            '${two(alarm.at!.hour)}:${two(alarm.at!.minute)} '
+            '${alarm.payload} ${alarm.body}',
+    ];
+  }
+
   /// 이미 울려서 알림창에 떠 있는 알림 id.
   final shown = <int>{};
 
@@ -170,7 +192,7 @@ class FakeNotificationCenter {
           final daily = match == DateTimeComponents.time.index;
           final weekly = match == DateTimeComponents.dayOfWeekAndTime.index;
           final specifics = args['platformSpecifics'];
-          pending[id] = FakeAlarm(
+          (isFollowUpId(id) ? followUps : pending)[id] = FakeAlarm(
             minuteOfDay: at.hour * 60 + at.minute,
             weekday: daily ? 0 : at.weekday,
             once: !daily && !weekly,
@@ -183,13 +205,18 @@ class FakeNotificationCenter {
           );
         case 'cancelAllPendingNotifications':
           // 걸어 둔 알림만 지운다. 이미 뜬 알림은 남는다.
+          // 다시 알림도 아직 안 울린 것은 지운다. 이미 뜬 것([shown])은 남는다.
           pending.clear();
+          followUps.removeWhere((id, _) => !shown.contains(id));
         case 'cancelAll':
           pending.clear();
+          followUps.clear();
           shown.clear();
         case 'cancel':
           final id = args is int ? args : args['id'] as int;
+          cancelledIds.add(id);
           pending.remove(id);
+          followUps.remove(id);
           shown.remove(id);
       }
       return true;
