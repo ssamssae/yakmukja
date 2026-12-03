@@ -153,6 +153,40 @@ void main() {
     expect(find.byKey(const Key('history-day-2026-11-09')), findsNothing);
   });
 
+  testWidgets('지난 줄을 누르면 먹었어요와 기록 없음이 바뀌고 약에 남는다', (tester) async {
+    await add('혈압약');
+    await pumpHistory(tester);
+    final medicine = box.values.single;
+    final row = inDay('2026-11-09', find.text('혈압약'));
+
+    expect(inDay('2026-11-09', find.text('기록 없음')), findsOneWidget);
+
+    // 어제 깜빡한 체크를 나중에 고친다. (T-261203-147)
+    await tester.tap(row);
+    await tester.pump();
+    expect(medicine.takenRecords, ['2026-11-09_08:00']);
+    expect(inDay('2026-11-09', find.text('1/1 먹었어요')), findsOneWidget);
+    expect(inDay('2026-11-09', find.text('기록 없음')), findsNothing);
+
+    // 다시 누르면 되돌린다.
+    await tester.tap(row);
+    await tester.pump();
+    expect(medicine.takenRecords, isEmpty);
+    expect(inDay('2026-11-09', find.text('기록 없음')), findsOneWidget);
+  });
+
+  testWidgets('지난 줄은 화면 읽기에서 누를 수 있는 단추다', (tester) async {
+    await add('혈압약');
+    final handle = tester.ensureSemantics();
+    await pumpHistory(tester);
+
+    final node = tester.getSemantics(
+      find.bySemanticsLabel('아침 8:00 혈압약 1알 기록 없음').first,
+    );
+    expect(node, isSemantics(isButton: true, hasTapAction: true));
+    handle.dispose();
+  });
+
   testWidgets('기록이 남는 기간을 알려 준다', (tester) async {
     await add('혈압약');
     await pumpHistory(tester);
@@ -160,13 +194,15 @@ void main() {
     expect(find.textContaining('최근 30일'), findsWidgets);
   });
 
-  testWidgets('지금 약 설정으로 계산한다는 안내가 첫 날짜 카드 위에 있다', (tester) async {
+  testWidgets('줄을 눌러 고칠 수 있다는 짧은 안내가 첫 날짜 카드 위에 있다', (tester) async {
     await add('혈압약');
     await pumpHistory(tester);
 
+    // 내부 사정 설명(「지금 약 설정으로 계산해요」)을 줄였다. (T-261203-147)
     const noticeText =
-        '지난 날의 예정은 지금 약 설정으로 계산해요. '
-        '시간이나 요일을 바꾸면 예전 날짜의 표시가 달라질 수 있어요.';
+        '줄을 누르면 먹었어요 표시를 고칠 수 있어요. '
+        '약 시간을 바꾸면 예전 기록 표시가 달라질 수 있어요.';
+    expect(find.textContaining('지금 약 설정으로 계산해요'), findsNothing);
     final notice = find.text(noticeText);
     expect(notice, findsOneWidget);
     final card = find.byKey(const Key('history-day-2026-11-09'));

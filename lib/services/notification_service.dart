@@ -121,9 +121,11 @@ class NotificationService {
   /// 처리한다. (T-261110-045)
   static const _takeActionId = 'take';
   static const _snoozeActionId = 'snooze10';
+  static const _snooze30ActionId = 'snooze30';
   static const _doseCategoryId = 'dose_v1';
   static const _snoozeIdBase = 800000;
   static const _snoozeLead = Duration(minutes: 10);
+  static const _snooze30Lead = Duration(minutes: 30);
   static const _snoozePrefsKey = 'yakmukja.dose_snoozes';
 
   /// 안드로이드 단추 request code 가 id × 16 이라 2^31 을 넘지 않게 한다.
@@ -133,6 +135,12 @@ class NotificationService {
   /// 읽지 못함). 읽기에 실패하면 마지막으로 읽은 값을 그대로 둔다.
   /// 꺼져 있으면 홈이 안내를 띄운다. (T-261110-026)
   static final ValueNotifier<bool?> enabled = ValueNotifier<bool?>(null);
+
+  /// 알림의 「먹었어요」를 오늘이 아닌 날(자정을 넘겨 누른 어젯밤 약 등)의 기록으로
+  /// 남겼을 때 그 날·시각. 홈이 「어제 … 약으로 기록했어요」를 띄우고 null 로 되돌린다.
+  /// 홈이 뜨기 전에 남긴 것(꺼진 앱을 단추로 켬)도 홈이 뜰 때 읽는다. (T-261203-147)
+  static final ValueNotifier<LateDoseRecord?> lateDoseRecorded =
+      ValueNotifier<LateDoseRecord?>(null);
 
   /// 앱을 켤 때 받은 약 목록. 알림이 켜진 것을 알게 되면 이걸로 다시 맞춘다.
   static Iterable<Medicine> Function()? _medicines;
@@ -323,6 +331,13 @@ class NotificationService {
           '10분 뒤 다시',
           showsUserInterface: true,
         ),
+        // 미루기 시간을 고를 수 있게 30분도 둔다. 안드로이드 단추는 3개까지다.
+        // (T-261203-147)
+        AndroidNotificationAction(
+          _snooze30ActionId,
+          '30분 뒤 다시',
+          showsUserInterface: true,
+        ),
       ],
     ),
     iOS: DarwinNotificationDetails(
@@ -348,6 +363,11 @@ class NotificationService {
         DarwinNotificationAction.plain(
           _snoozeActionId,
           '10분 뒤 다시',
+          options: const {DarwinNotificationActionOption.foreground},
+        ),
+        DarwinNotificationAction.plain(
+          _snooze30ActionId,
+          '30분 뒤 다시',
           options: const {DarwinNotificationActionOption.foreground},
         ),
       ],
@@ -911,13 +931,19 @@ class NotificationService {
     }
   }
 
-  /// 같은 약 시각의 「10분 뒤 다시」가 이 다시 알림과 10분이 안 되게 붙어 울리는가.
-  /// (예: 08:03 에 미루면 08:13 — 08:10·08:20 자동 다시 알림을 뺀다.) (T-261202-110)
+  /// 같은 약 시각의 미루기가 이 다시 알림을 덮는가. (T-261202-110, T-261203-147)
+  /// - 미룬 동안(울릴 때까지) 오는 자동 다시 알림은 뺀다 — 「30분 뒤 다시」를 눌렀는데
+  ///   10분·20분 뒤에 또 울리지 않게.
+  /// - 미룬 알림 뒤 10분이 안 되게 붙는 것도 뺀다.
+  /// (예: 08:03 에 10분 미루면 08:13 — 08:10·08:20 을 뺀다.
+  ///  08:00 에 30분 미루면 08:30 — 08:10·08:20 을 뺀다.)
   static bool _overlapsSnooze(FollowUp followUp) {
     final payload = _dosePayload(followUp.hour, followUp.minute);
     for (final snooze in _snoozes) {
       if (snooze.payload != payload) continue;
-      if (snooze.at.difference(followUp.at).abs() < _snoozeLead) return true;
+      final from = snooze.at.subtract(_snooze30Lead);
+      final until = snooze.at.add(_snoozeLead);
+      if (followUp.at.isAfter(from) && followUp.at.isBefore(until)) return true;
     }
     return false;
   }
@@ -1013,6 +1039,8 @@ class NotificationService {
         );
       case _snoozeActionId:
         await _snoozeDose(dose.$1, dose.$2);
+      case _snooze30ActionId:
+        await _snoozeDose(dose.$1, dose.$2, lead: _snooze30Lead);
       default:
         return;
     }
@@ -1059,11 +1087,13 @@ class NotificationService {
   }
 
   /// 「먹었어요」. 그 날(기본은 오늘) 그 시각의 안 먹은 약을 모두 먹음으로 남긴다.
-  /// - [doseDay] 가 없으면 오늘: 지금 시각이 그 약 시각보다 이르면 지난 날 알림이라
-  ///   아무것도 하지 않는다.
+  /// - [doseDay] 가 없고 지금이 약 시각 이후면 오늘 기록으로 남긴다.
+  /// - [doseDay] 가 없고 지금이 약 시각보다 이르면 어제 울린 알림이다(밤 11시 약을
+  ///   자정 넘어 누름). 어제 기록으로 남기고 [lateDoseRecorded] 로 알린다. (T-261203-147)
   /// - [doseDay] 가 있으면(자정을 넘은 다시 알림) 그 날 기록으로 남긴다. (T-261202-110)
   static void _markDoseTaken(int hour, int minute, {DateTime? doseDay}) {
     final now = clock();
+    final today = DateTime(now.year, now.month, now.day);
     final DateTime day;
     if (doseDay != null) {
       day = DateTime(doseDay.year, doseDay.month, doseDay.day);
@@ -1071,13 +1101,15 @@ class NotificationService {
       if (DateTime(day.year, day.month, day.day, hour, minute).isAfter(now)) {
         return;
       }
+    } else if (now.hour * 60 + now.minute < hour * 60 + minute) {
+      // 오늘 그 시각은 아직 안 왔다 — 어제 울린 알림이다.
+      day = DateTime(now.year, now.month, now.day - 1);
     } else {
-      // 지금이 약 시각보다 이르면 어제 알림이다. 오늘 기록으로 남기지 않는다.
-      if (now.hour * 60 + now.minute < hour * 60 + minute) return;
-      day = DateTime(now.year, now.month, now.day);
+      day = today;
     }
     final medicines = _medicines?.call();
     if (medicines == null) return;
+    var marked = false;
     for (final medicine in medicines) {
       if (medicine.deletedAt != null) continue;
       if (!medicine.isActiveOn(day)) continue;
@@ -1085,14 +1117,28 @@ class NotificationService {
       for (final time in medicine.times) {
         if (time.hour != hour || time.minute != minute) continue;
         medicine.markTakenOn(day, time);
+        marked = true;
         break;
       }
     }
+    if (marked && day != today) {
+      lateDoseRecorded.value = LateDoseRecord(
+        day: day,
+        hour: hour,
+        minute: minute,
+        today: today,
+      );
+    }
   }
 
-  /// 「10분 뒤 다시」. 지금 + 10분에 1회 알림. id 는 800000 + 그 시각의 하루 중 분.
-  static Future<void> _snoozeDose(int hour, int minute) async {
-    final fireAt = clock().add(_snoozeLead);
+  /// 「10분 뒤 다시」·「30분 뒤 다시」. 지금 + [lead] 에 1회 알림.
+  /// id 는 800000 + 울릴 시각의 하루 중 분. (T-261203-147: 30분 추가)
+  static Future<void> _snoozeDose(
+    int hour,
+    int minute, {
+    Duration lead = _snoozeLead,
+  }) async {
+    final fireAt = clock().add(lead);
     final snooze = _DoseSnooze(
       at: fireAt,
       payload: _dosePayload(hour, minute),
@@ -1215,6 +1261,7 @@ class NotificationService {
     _medicines = null;
     _enabling = null;
     enabled.value = null;
+    lateDoseRecorded.value = null;
     clock = DateTime.now;
     _lastSyncDay = null;
     _responseChain = Future<void>.value();
@@ -1240,6 +1287,28 @@ class NotificationService {
       if (identical(tail, _syncTail)) return;
     }
   }
+}
+
+/// 알림의 「먹었어요」를 오늘이 아닌 날의 기록으로 남긴 것. (T-261203-147)
+@immutable
+class LateDoseRecord {
+  const LateDoseRecord({
+    required this.day,
+    required this.hour,
+    required this.minute,
+    required this.today,
+  });
+
+  /// 기록을 남긴 날(0시).
+  final DateTime day;
+  final int hour;
+  final int minute;
+
+  /// 남길 때의 오늘(0시). 「어제」인지 가린다.
+  final DateTime today;
+
+  bool get isYesterday =>
+      DateTime(today.year, today.month, today.day - 1) == day;
 }
 
 /// 「10분 뒤 다시」로 걸어 둔 1회 알림. 맞추기가 대기 알림을 지운 뒤 다시 건다.

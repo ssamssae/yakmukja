@@ -12,6 +12,7 @@ class HistoryDose {
     required this.hour,
     required this.minute,
     required this.taken,
+    this.medicine,
   });
 
   final String name;
@@ -22,6 +23,9 @@ class HistoryDose {
   /// 그날 그 시각에 「먹었어요」를 표시했는가. false 는 「기록 없음」이다 —
   /// 안 먹었다고 단정하지 않는다.
   final bool taken;
+
+  /// 이 줄의 약. 지난 기록에서 먹음 표시를 고칠 때 쓴다. (T-261203-147)
+  final Medicine? medicine;
 
   int get minuteOfDay => hour * 60 + minute;
 }
@@ -85,6 +89,7 @@ List<HistoryDose> _dosesOn(Medicine medicine, DateTime date) {
     hour: minuteOfDay ~/ 60,
     minute: minuteOfDay % 60,
     taken: taken,
+    medicine: medicine,
   );
 
   // 그날 표시한 기록의 시각(하루 중 분).

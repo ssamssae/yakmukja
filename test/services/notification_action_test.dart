@@ -82,7 +82,7 @@ void main() {
     'notificationResponseType': 1,
   };
 
-  test('iOS 카테고리 dose_v1 의 두 단추는 앱을 여는 foreground 옵션이다', () async {
+  test('iOS 카테고리 dose_v1 의 세 단추는 앱을 여는 foreground 옵션이다', () async {
     center = FakeNotificationCenter()..install(TargetPlatform.iOS);
     await NotificationService.init();
 
@@ -92,11 +92,14 @@ void main() {
     final category = categories.single as Map;
     expect(category['identifier'], 'dose_v1');
     final actions = category['actions'] as List<dynamic>;
-    expect(actions, hasLength(2));
+    expect(actions, hasLength(3));
     expect((actions[0] as Map)['identifier'], 'take');
     expect((actions[0] as Map)['title'], '먹었어요');
     expect((actions[1] as Map)['identifier'], 'snooze10');
     expect((actions[1] as Map)['title'], '10분 뒤 다시');
+    // 미루기 시간을 고를 수 있게 30분도 둔다. (T-261203-147)
+    expect((actions[2] as Map)['identifier'], 'snooze30');
+    expect((actions[2] as Map)['title'], '30분 뒤 다시');
     // foreground = 1 << 2. 백그라운드 처리 옵션은 넣지 않는다.
     for (final action in actions) {
       expect((action as Map)['options'], [4]);
@@ -105,17 +108,20 @@ void main() {
     expect(center.initializeArgs?.containsKey('callback_handle'), isFalse);
   });
 
-  test('안드로이드 두 단추는 앱을 연다', () async {
+  test('안드로이드 세 단추는 앱을 연다', () async {
     await box.add(med('혈압약', 8, 0));
     await boot(TargetPlatform.android, at(9, 0));
 
     final alarm = center.pending.values.single;
     final actions = alarm.platformSpecifics?['actions'] as List<dynamic>;
-    expect(actions, hasLength(2));
+    // 안드로이드 알림 단추는 3개까지다.
+    expect(actions, hasLength(3));
     expect((actions[0] as Map)['id'], 'take');
     expect((actions[0] as Map)['title'], '먹었어요');
     expect((actions[1] as Map)['id'], 'snooze10');
     expect((actions[1] as Map)['title'], '10분 뒤 다시');
+    expect((actions[2] as Map)['id'], 'snooze30');
+    expect((actions[2] as Map)['title'], '30분 뒤 다시');
     for (final action in actions) {
       expect((action as Map)['showsUserInterface'], isTrue);
     }
@@ -223,7 +229,13 @@ void main() {
     expect(box.values.map((m) => m.takenRecords), everyElement([record(8, 0)]));
   });
 
-  test('지금 시각이 약 시각보다 이르면 지난 날 알림이라 무시한다', () async {
+  String yesterdayRecord(int hour, int minute) => Medicine.recordKey(
+    DateTime(day.year, day.month, day.day - 1),
+    hour,
+    minute,
+  );
+
+  test('지금 시각이 약 시각보다 이르면 어제 알림이라 어제 기록으로 남기고 알린다', () async {
     await box.add(med('혈압약', 8, 0));
     await boot(TargetPlatform.iOS, at(7, 0));
 
@@ -234,10 +246,15 @@ void main() {
     );
     await NotificationService.settleForTest();
 
-    expect(box.values.single.takenRecords, isEmpty);
+    // 오늘 기록이 아니라 어제 기록이다. (T-261203-147)
+    expect(box.values.single.takenRecords, [yesterdayRecord(8, 0)]);
+    final late = NotificationService.lateDoseRecorded.value;
+    expect(late, isNotNull);
+    expect(late!.isYesterday, isTrue);
+    expect((late.hour, late.minute), (8, 0));
   });
 
-  test('꺼진 앱을 이른 시각의 지난 알림으로 켜도 무시한다', () async {
+  test('꺼진 앱을 이른 시각의 지난 알림으로 켜도 어제 기록으로 남긴다', () async {
     await box.add(med('혈압약', 8, 0));
     center = FakeNotificationCenter()
       ..install(TargetPlatform.iOS)
@@ -246,6 +263,67 @@ void main() {
 
     await NotificationService.initAndSync(() => box.values);
 
+    expect(box.values.single.takenRecords, [yesterdayRecord(8, 0)]);
+    expect(NotificationService.lateDoseRecorded.value?.isYesterday, isTrue);
+  });
+
+  test('어제 먹지 않는 약은 지난 알림의 「먹었어요」로 남기지 않는다', () async {
+    // 오늘 등록한 약 — 어제는 먹는 날이 아니었다.
+    await box.add(
+      Medicine(
+        name: '새약',
+        dosage: '1알',
+        times: [DoseTime(hour: 8, minute: 0)],
+        memo: '',
+        createdAt: day,
+        endDate: DateTime(day.year, day.month, day.day - 2),
+      ),
+    );
+    await boot(TargetPlatform.iOS, at(7, 0));
+
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+    );
+    await NotificationService.settleForTest();
+
+    expect(box.values.single.takenRecords, isEmpty);
+    expect(NotificationService.lateDoseRecorded.value, isNull);
+  });
+
+  test('오늘 약의 「먹었어요」는 어제 기록 안내를 띄우지 않는다', () async {
+    await box.add(med('혈압약', 8, 0));
+    await boot(TargetPlatform.iOS, at(8, 5));
+
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+    );
+    await NotificationService.settleForTest();
+
+    expect(box.values.single.takenRecords, [record(8, 0)]);
+    expect(NotificationService.lateDoseRecorded.value, isNull);
+  });
+
+  test('「30분 뒤 다시」는 30분 뒤 1회 알림이다', () async {
+    await box.add(med('혈압약', 8, 0));
+    await boot(TargetPlatform.android, at(8, 0));
+
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'snooze30',
+      payload: 'dose:08:00',
+    );
+    await NotificationService.settleForTest();
+
+    const snoozeId = 800000 + 8 * 60 + 30;
+    final snooze = center.pending[snoozeId];
+    expect(snooze, isNotNull);
+    expect(snooze!.once, isTrue);
+    expect(snooze.at, at(8, 30));
+    expect(snooze.payload, 'dose:08:00');
     expect(box.values.single.takenRecords, isEmpty);
   });
 
