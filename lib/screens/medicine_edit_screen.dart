@@ -262,9 +262,11 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
   }
 
   void _showTimePicker() {
-    int amPmIndex = 0; // 0=오전, 1=오후
-    int hourIndex = 9; // 기본 오전 9시 (_hourLabels[9] = 9)
-    int minuteIndex = 0;
+    // 지금 시각을 5분 단위로 맞춘 값에서 시작한다(늘 오전 9:00 이던 것). (T-261203-147)
+    final start = pickerStartTime((widget.now ?? DateTime.now)());
+    int amPmIndex = start.hour < 12 ? 0 : 1; // 0=오전, 1=오후
+    int hourIndex = start.hour % 12; // _hourLabels[0] = 12, [1] = 1 …
+    int minuteIndex = start.minute ~/ 5;
 
     showModalBottomSheet(
       context: context,
@@ -658,24 +660,30 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
                           const _AlarmNote(),
                         ],
                         const SizedBox(height: 20),
+                        // 「매일」 하나를 누르면 평일로 바뀌던 것을, 누르면 그대로 되는
+                        // 「매일·평일·주말」 세 칩으로 나눈다. (T-261203-147)
                         _LabelRow(
                           label: '복용 요일',
-                          trailing: _AllDaysToggle(
-                            allSelected: _weekdays.length == 7,
-                            onTap: () {
-                              setState(() {
-                                if (_weekdays.length == 7) {
-                                  // 매일 → 평일(월~금)로 빠른 전환(전체 해제 시 저장 불가라 평일로).
-                                  _weekdays
-                                    ..clear()
-                                    ..addAll([1, 2, 3, 4, 5]);
-                                } else {
-                                  _weekdays
-                                    ..clear()
-                                    ..addAll(Medicine.allWeekdays);
-                                }
-                              });
-                            },
+                          trailing: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final (label, days) in _weekdayPresets)
+                                _WeekdayPresetChip(
+                                  label: label,
+                                  selected:
+                                      _weekdays.length == days.length &&
+                                      _weekdays.containsAll(days),
+                                  onTap: () {
+                                    setState(() {
+                                      _weekdays
+                                        ..clear()
+                                        ..addAll(days);
+                                    });
+                                  },
+                                ),
+                            ],
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -1193,28 +1201,53 @@ class _WeekdayChip extends StatelessWidget {
   }
 }
 
-/// 「매일」 알약 단추. 매일이면 초록, 아니면 회색 「매일 선택」.
-class _AllDaysToggle extends StatelessWidget {
-  final bool allSelected;
+/// 복용 요일 빠른 선택. (T-261203-147)
+const List<(String, List<int>)> _weekdayPresets = [
+  ('매일', Medicine.allWeekdays),
+  ('평일', [1, 2, 3, 4, 5]),
+  ('주말', [6, 7]),
+];
+
+/// 「+ 직접 추가」 시간 고르기 창의 처음 값. [now] 를 가장 가까운 5분으로 맞춘다.
+/// 23:58 처럼 자정을 넘기면 0:00 으로 돌아간다. (T-261203-147)
+@visibleForTesting
+({int hour, int minute}) pickerStartTime(DateTime now) {
+  final rounded = ((now.hour * 60 + now.minute + 2) ~/ 5 * 5) % (24 * 60);
+  return (hour: rounded ~/ 60, minute: rounded % 60);
+}
+
+/// 「매일」·「평일」·「주말」 알약 단추. 지금 요일과 같으면 초록, 아니면 회색.
+/// 누르면 그 요일로 바뀐다. (T-261203-147)
+class _WeekdayPresetChip extends StatelessWidget {
+  final String label;
+  final bool selected;
   final VoidCallback onTap;
-  const _AllDaysToggle({required this.allSelected, required this.onTap});
+  const _WeekdayPresetChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: allSelected ? RenewalColors.green : RenewalColors.fill,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? RenewalColors.green : RenewalColors.fill,
         borderRadius: BorderRadius.circular(999),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          child: Text(
-            allSelected ? '매일' : '매일 선택',
-            style: renewalStyle(
-              13,
-              FontWeight.w600,
-              allSelected ? Colors.white : RenewalColors.body,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(
+              label,
+              style: renewalStyle(
+                13,
+                FontWeight.w600,
+                selected ? Colors.white : RenewalColors.body,
+              ),
             ),
           ),
         ),
@@ -1657,7 +1690,7 @@ class _AlarmNote extends StatelessWidget {
       builder: (context, enabled, _) {
         final off = enabled == false;
         return Text(
-          off ? '알림이 꺼져 있어요. 홈에서 알림을 켜 주세요' : '설정된 시간에 푸시 알림이 발송돼요',
+          off ? '알림이 꺼져 있어요. 홈에서 알림을 켜 주세요' : '정한 시간에 알림을 보내드려요',
           style: renewalStyle(
             13,
             off ? FontWeight.w600 : FontWeight.w400,

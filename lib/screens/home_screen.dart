@@ -144,6 +144,9 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
     NotificationService.enabled.addListener(_onPermissionChanged);
+    NotificationService.lateDoseRecorded.addListener(_onLateDoseRecorded);
+    // 꺼진 앱을 알림 단추로 켰으면 홈이 뜨기 전에 남긴 기록이 있다. (T-261203-147)
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onLateDoseRecorded());
     _box = Hive.box<Medicine>(medicineBoxName);
     _boxChanges = _box.listenable()..addListener(_onDosesChanged);
     _rememberDoseCounts();
@@ -156,6 +159,22 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() {});
   }
 
+  /// 알림의 「먹었어요」를 어제 약으로 남겼으면 알려 준다 — 오늘 화면에는 체크가
+  /// 보이지 않아 아무 일도 없던 것처럼 보이기 때문이다. (T-261203-147)
+  void _onLateDoseRecorded() {
+    final record = NotificationService.lateDoseRecorded.value;
+    if (record == null || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    NotificationService.lateDoseRecorded.value = null;
+    final day = record.isYesterday
+        ? '어제'
+        : '${record.day.month}월 ${record.day.day}일';
+    final when =
+        '${homePeriodLabel(record.hour)} ${homeClockLabel(record.hour, record.minute)}';
+    messenger.showSnackBar(SnackBar(content: Text('$day $when 약으로 기록했어요')));
+  }
+
   @override
   void dispose() {
     _minuteTick?.cancel();
@@ -165,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _boxChanges.removeListener(_onDosesChanged);
     _lifecycle.dispose();
     NotificationService.enabled.removeListener(_onPermissionChanged);
+    NotificationService.lateDoseRecorded.removeListener(_onLateDoseRecorded);
     super.dispose();
   }
 

@@ -129,6 +129,14 @@ class Medicine extends HiveObject {
     if (isInBox) save();
   }
 
+  /// 그 날 그 시각의 먹음 표시를 바꾼다(있으면 지우고, 없으면 남긴다).
+  /// 지난 기록 화면에서 깜빡한 체크를 고칠 때 쓴다. (T-261203-147)
+  void toggleTakenOn(DateTime day, int hour, int minute) {
+    final key = recordKey(day, hour, minute);
+    if (!takenRecords.remove(key)) takenRecords.add(key);
+    if (isInBox) save();
+  }
+
   // takenRecords 는 "yyyy-MM-dd_HH:mm" 형식. [doseRecordKeepDays]일을 넘긴
   // 레코드를 제거한다. 앱 기동 시 한 번 호출하면 무한 누적을 막는다.
   // 달력 날짜로 자른다. Duration 으로 빼면 서머타임에 하루가 어긋날 수 있다.

@@ -473,7 +473,7 @@ void main() {
       expect(center.followUps.containsKey(followUpId(23, 50, 2)), isFalse);
     });
 
-    test('자정을 넘겨도 다시 알림이 아닌 어제 알림의 「먹었어요」는 남기지 않는다', () async {
+    test('자정을 넘겨 누른 어젯밤 약 시각 알림의 「먹었어요」는 어제 기록으로 남긴다', () async {
       await box.add(med('수면제', 23, 50));
       await boot(TargetPlatform.iOS, at(23, 50));
       now = at(0, 2, plusDays: 1);
@@ -486,7 +486,28 @@ void main() {
       );
       await NotificationService.settleSyncForTest();
 
-      expect(box.values.single.takenRecords, isEmpty);
+      // 아무 기록도 없이 넘어가던 것을 어제 기록으로 남기고 알린다. (T-261203-147)
+      expect(box.values.single.takenRecords, [Medicine.recordKey(day, 23, 50)]);
+      expect(NotificationService.lateDoseRecorded.value?.isYesterday, isTrue);
+    });
+
+    test('「30분 뒤 다시」를 누르면 그 사이의 자동 다시 알림이 울리지 않는다', () async {
+      await box.add(med('혈압약', 8, 0));
+      await boot(TargetPlatform.iOS, at(8, 0));
+
+      await center.deliverResponse(
+        notificationResponseType: 1,
+        actionId: 'snooze30',
+        payload: 'dose:08:00',
+      );
+      await NotificationService.settleSyncForTest();
+
+      // 미루기 08:30 — 그 앞의 08:10·08:20 은 빠진다. 다음 날 것은 그대로다.
+      expect(center.pending.containsKey(800000 + 8 * 60 + 30), isTrue);
+      expect(center.followUpAlarms, [
+        '2099-06-16 08:10 dose:08:00 드실 약이 있어요.',
+        '2099-06-16 08:20 dose:08:00 드실 약이 있어요.',
+      ]);
     });
 
     test('「10분 뒤 다시」와 10분 안으로 붙는 자동 다시 알림은 모두 뺀다', () async {

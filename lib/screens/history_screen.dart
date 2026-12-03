@@ -10,12 +10,14 @@ import '../widgets/renewal_page.dart';
 import 'home_screen.dart' show homeClockLabel, homePeriodLabel;
 
 /// 첫 날짜 카드 위에 보여 주는 안내. 지난 날의 예정은 저장돼 있지 않다.
+/// 내부 사정 설명을 줄이고, 줄을 눌러 고칠 수 있다는 것을 알린다. (T-261203-147)
 const String _historyScheduleNotice =
-    '지난 날의 예정은 지금 약 설정으로 계산해요. '
-    '시간이나 요일을 바꾸면 예전 날짜의 표시가 달라질 수 있어요.';
+    '줄을 누르면 먹었어요 표시를 고칠 수 있어요. '
+    '약 시간을 바꾸면 예전 기록 표시가 달라질 수 있어요.';
 
-/// 지난 기록 — 어제부터 거꾸로 날짜별로 먹은 약을 본다. 읽기 전용이다.
-/// (T-261110-039)
+/// 지난 기록 — 어제부터 거꾸로 날짜별로 먹은 약을 본다. (T-261110-039)
+/// 줄을 누르면 그 날 그 시각의 먹음 표시를 바꾼다 — 어제 깜빡한 체크를 나중에
+/// 고칠 수 있게. (T-261203-147)
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key, this.clock});
 
@@ -45,6 +47,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void dispose() {
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  /// 지난 줄의 먹음 표시를 바꾼다. 약이 저장되면 화면을 다시 그린다. (T-261203-147)
+  void _toggle(DateTime date, HistoryDose dose) {
+    final medicine = dose.medicine;
+    if (medicine == null) return;
+    medicine.toggleTakenOn(date, dose.hour, dose.minute);
+    setState(() {});
   }
 
   @override
@@ -77,7 +87,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           ),
           for (final day in history) ...[
-            _DayCard(day: day, isYesterday: day.date == yesterday),
+            _DayCard(
+              day: day,
+              isYesterday: day.date == yesterday,
+              onToggle: (dose) => _toggle(day.date, dose),
+            ),
             const SizedBox(height: 12),
           ],
         ],
@@ -95,10 +109,15 @@ String _dayKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
 class _DayCard extends StatelessWidget {
-  const _DayCard({required this.day, required this.isYesterday});
+  const _DayCard({
+    required this.day,
+    required this.isYesterday,
+    required this.onToggle,
+  });
 
   final HistoryDay day;
   final bool isYesterday;
+  final ValueChanged<HistoryDose> onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +161,7 @@ class _DayCard extends StatelessWidget {
                   thickness: 1,
                   color: RenewalColors.line,
                 ),
-              _DoseRow(dose: dose),
+              _DoseRow(dose: dose, onTap: () => onToggle(dose)),
             ],
           ],
         ),
@@ -152,9 +171,10 @@ class _DayCard extends StatelessWidget {
 }
 
 class _DoseRow extends StatelessWidget {
-  const _DoseRow({required this.dose});
+  const _DoseRow({required this.dose, required this.onTap});
 
   final HistoryDose dose;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -163,75 +183,86 @@ class _DoseRow extends StatelessWidget {
         '${homePeriodLabel(dose.hour)} ${homeClockLabel(dose.hour, dose.minute)}';
     final detail = dose.dosage.isEmpty ? when : '$when · ${dose.dosage}';
     final status = dose.taken ? '먹었어요' : '기록 없음';
+    final editable = dose.medicine != null;
     return Semantics(
       container: true,
+      button: editable,
       label: [
         when,
         dose.name,
         if (dose.dosage.isNotEmpty) dose.dosage,
         status,
       ].join(' '),
+      onTapHint: editable ? (dose.taken ? '기록 없음으로 바꾸기' : '먹었어요로 바꾸기') : null,
+      onTap: editable ? onTap : null,
       child: ExcludeSemantics(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: look.soft,
-                  shape: BoxShape.circle,
-                ),
-                child: PillGlyph(look: look, size: 23),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      dose.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: renewalStyle(
-                        15,
-                        FontWeight.w700,
-                        RenewalColors.ink,
-                      ),
+        // 카드 위에 물결이 보이게 투명 Material 을 깐다.
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: editable ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: look.soft,
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      detail,
-                      style: renewalStyle(
-                        13,
-                        FontWeight.w400,
-                        RenewalColors.faint,
-                      ),
+                    child: PillGlyph(look: look, size: 23),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          dose.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: renewalStyle(
+                            15,
+                            FontWeight.w700,
+                            RenewalColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          style: renewalStyle(
+                            13,
+                            FontWeight.w400,
+                            RenewalColors.faint,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (dose.taken) ...[
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 18,
+                      color: RenewalColors.green,
+                    ),
+                    const SizedBox(width: 4),
                   ],
-                ),
+                  Text(
+                    status,
+                    style: renewalStyle(
+                      13,
+                      FontWeight.w700,
+                      dose.taken ? RenewalColors.greenDeep : RenewalColors.body,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              if (dose.taken) ...[
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 18,
-                  color: RenewalColors.green,
-                ),
-                const SizedBox(width: 4),
-              ],
-              Text(
-                status,
-                style: renewalStyle(
-                  13,
-                  FontWeight.w700,
-                  dose.taken ? RenewalColors.greenDeep : RenewalColors.body,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
