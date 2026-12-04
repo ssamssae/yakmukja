@@ -558,12 +558,21 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
               style: renewalStyle(15, FontWeight.w700, RenewalColors.faint),
             ),
           ),
+          // 다른 확인 창(휴지통 비우기 · 백업 복원 · iCloud 백업 지우기)과 같은 모양 —
+          // 둥근 14 · 굵은 흰 글자. (T-261204-024)
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: RenewalColors.danger,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(RenewalRadius.button),
+              ),
             ),
-            child: const Text('삭제'),
+            child: Text(
+              '삭제',
+              style: renewalStyle(15, FontWeight.w700, Colors.white),
+            ),
           ),
         ],
       ),
