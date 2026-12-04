@@ -999,11 +999,16 @@ class _PrimaryButton extends StatelessWidget {
     required this.text,
     required this.onTap,
     this.fontSize = 17,
+    this.soft = false,
   });
 
   final String text;
   final VoidCallback onTap;
   final double fontSize;
+
+  /// 연한 초록 바탕 · 진한 초록 글자(「모두 먹었어요」와 같은 보조 단추).
+  /// 화면의 꽉 찬 초록 단추는 「먹었어요」 하나로 둔다. (T-261204-024)
+  final bool soft;
 
   @override
   Widget build(BuildContext context) {
@@ -1014,7 +1019,7 @@ class _PrimaryButton extends StatelessWidget {
       onTap: onTap,
       child: ExcludeSemantics(
         child: Material(
-          color: RenewalColors.green,
+          color: soft ? RenewalColors.green50 : RenewalColors.green,
           borderRadius: BorderRadius.circular(RenewalRadius.button),
           child: InkWell(
             onTap: onTap,
@@ -1027,7 +1032,11 @@ class _PrimaryButton extends StatelessWidget {
               child: Text(
                 text,
                 textAlign: TextAlign.center,
-                style: renewalStyle(fontSize, FontWeight.w600, Colors.white),
+                style: renewalStyle(
+                  fontSize,
+                  FontWeight.w600,
+                  soft ? RenewalColors.greenDeep : Colors.white,
+                ),
               ),
             ),
           ),
@@ -1477,7 +1486,14 @@ class _NotificationOffCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            _PrimaryButton(text: '알림 켜기', onTap: onEnable, fontSize: 15),
+            // 아래 「다음 약」 카드의 「먹었어요」와 꽉 찬 초록 단추가 둘이 되지 않게
+            // 보조 단추로 둔다. 빨간 표시와 굵은 제목이 눈길을 끈다. (T-261204-024)
+            _PrimaryButton(
+              text: '알림 켜기',
+              onTap: onEnable,
+              fontSize: 15,
+              soft: true,
+            ),
           ],
         ),
       ),

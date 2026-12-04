@@ -11,6 +11,7 @@ import 'package:yakmukja/screens/home_screen.dart';
 import 'package:yakmukja/screens/medicine_edit_screen.dart';
 import 'package:yakmukja/services/notification_service.dart';
 import 'package:yakmukja/theme/app_theme.dart';
+import 'package:yakmukja/theme/renewal_theme.dart';
 
 import '../support/fake_notification_center.dart';
 
@@ -260,6 +261,55 @@ void main() {
       matching: find.byType(InkWell),
     );
     expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+  });
+
+  /// 글에서 위로 올라가며 처음 만나는 칠한 바탕 색. 단추가 꽉 찬 초록인지 본다.
+  Color? fillBehind(Element text) {
+    Color? found;
+    text.visitAncestorElements((element) {
+      final widget = element.widget;
+      Color? color;
+      if (widget is Material && widget.type != MaterialType.transparency) {
+        color = widget.color;
+      } else if (widget is DecoratedBox) {
+        final decoration = widget.decoration;
+        if (decoration is BoxDecoration) color = decoration.color;
+      } else if (widget is ColoredBox) {
+        color = widget.color;
+      }
+      if (color != null && color.a > 0) {
+        found = color;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  testWidgets('알림이 꺼져 있고 다음 약이 있어도 꽉 찬 초록 단추는 「먹었어요」 하나다 (T-261204-024)', (
+    tester,
+  ) async {
+    await addMedicine();
+    NotificationService.enabled.value = false;
+    await pumpHome(tester);
+
+    expect(find.text('알림 켜기'), findsOneWidget);
+    expect(find.text('먹었어요'), findsOneWidget);
+    final filled = [
+      for (final element in find.byType(Text).evaluate())
+        if (fillBehind(element) == RenewalColors.green)
+          (element.widget as Text).data,
+    ];
+    expect(filled, ['먹었어요']);
+    // 「알림 켜기」는 「모두 먹었어요」와 같은 연한 초록 바탕 · 진한 초록 글자.
+    expect(
+      fillBehind(tester.element(find.text('알림 켜기'))),
+      RenewalColors.green50,
+    );
+    expect(
+      tester.widget<Text>(find.text('알림 켜기')).style?.color,
+      RenewalColors.greenDeep,
+    );
   });
 
   testWidgets('꺼진 채로 앱에 여러 번 돌아와도 권한을 다시 묻거나 설정 화면을 열지 않는다', (tester) async {
