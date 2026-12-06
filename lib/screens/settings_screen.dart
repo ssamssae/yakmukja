@@ -389,12 +389,12 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _restorePurchases(BuildContext context) async {
-    final ok = await IapService.restorePurchases();
+    final result = await IapService.restorePurchases();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            ok ? '구매 내역을 확인했어요.' : '스토어에 연결할 수 없어요. 잠시 후 다시 시도해주세요.',
+            result.message,
           ),
         ),
       );
