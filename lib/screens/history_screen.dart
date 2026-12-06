@@ -10,10 +10,8 @@ import '../widgets/renewal_page.dart';
 import 'home_screen.dart' show homeClockLabel, homePeriodLabel;
 
 /// 첫 날짜 카드 위에 보여 주는 안내. 지난 날의 예정은 저장돼 있지 않다.
-/// 내부 사정 설명을 줄이고, 줄을 눌러 고칠 수 있다는 것을 알린다. (T-261203-147)
-const String _historyScheduleNotice =
-    '줄을 누르면 먹었어요 표시를 고칠 수 있어요. '
-    '약 시간을 바꾸면 예전 기록 표시가 달라질 수 있어요.';
+/// 내부 사정 설명을 줄이고, 줄을 눌러 고칠 수 있다는 것을 알린다. (T-261203-147, T-261206-151)
+const String _historyScheduleNotice = '줄을 누르면 먹었어요 표시를 고칠 수 있어요.';
 
 /// 지난 기록 — 어제부터 거꾸로 날짜별로 먹은 약을 본다. (T-261110-039)
 /// 줄을 누르면 그 날 그 시각의 먹음 표시를 바꾼다 — 어제 깜빡한 체크를 나중에

@@ -199,9 +199,7 @@ void main() {
     await pumpHistory(tester);
 
     // 내부 사정 설명(「지금 약 설정으로 계산해요」)을 줄였다. (T-261203-147)
-    const noticeText =
-        '줄을 누르면 먹었어요 표시를 고칠 수 있어요. '
-        '약 시간을 바꾸면 예전 기록 표시가 달라질 수 있어요.';
+    const noticeText = '줄을 누르면 먹었어요 표시를 고칠 수 있어요.';
     expect(find.textContaining('지금 약 설정으로 계산해요'), findsNothing);
     final notice = find.text(noticeText);
     expect(notice, findsOneWidget);

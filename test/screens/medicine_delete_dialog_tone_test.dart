@@ -52,4 +52,32 @@ void main() {
     expect(label.style?.color, Colors.white);
     expect(label.style?.fontFamily, AppTheme.fontFamily);
   });
+
+  // 「"혈압약"을(를)」 같은 기계 말투 대신 받침에 맞는 조사를 쓴다. (T-261206-151)
+  testWidgets('받침 있는 이름은 「을 삭제할까요?」로 묻는다', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final medicine = Medicine(
+      name: '혈압약',
+      dosage: '1알',
+      times: [DoseTime(hour: 8, minute: 0)],
+      memo: '',
+      createdAt: DateTime(2026, 11, 1),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: MedicineEditScreen(medicine: medicine),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(TextButton, '삭제'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('"혈압약"을 삭제할까요?'), findsOneWidget);
+    expect(find.textContaining('을(를)'), findsNothing);
+  });
 }

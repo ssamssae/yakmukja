@@ -10,6 +10,7 @@ import '../models/medicine.dart';
 import '../models/today_record_carry.dart';
 import '../services/notification_service.dart';
 import '../theme/renewal_theme.dart';
+import '../utils/korean_particle.dart';
 
 class MedicineEditScreen extends StatefulWidget {
   final Medicine? medicine;
@@ -555,7 +556,7 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
           style: renewalStyle(20, FontWeight.w800, RenewalColors.ink),
         ),
         content: Text(
-          '"${widget.medicine!.name}"을(를) 삭제할까요?\n삭제한 약은 휴지통에서 30일간 복원할 수 있어요.',
+          '"${widget.medicine!.name}"${objectParticle(widget.medicine!.name)} 삭제할까요?\n삭제한 약은 휴지통에서 30일간 복원할 수 있어요.',
           style: renewalStyle(15, FontWeight.w500, RenewalColors.body),
         ),
         actions: [

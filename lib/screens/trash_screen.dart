@@ -8,6 +8,7 @@ import '../models/medicine.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/renewal_theme.dart';
+import '../utils/korean_particle.dart';
 import '../widgets/renewal_page.dart';
 
 /// 휴지통 — 삭제한 약(deletedAt != null)을 모아 복원/영구삭제한다.
@@ -76,9 +77,9 @@ class TrashScreen extends StatelessWidget {
       NotificationService.syncAll(Hive.box<Medicine>(medicineBoxName).values),
     );
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('"${m.name}"을(를) 복원했어요')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"${m.name}"${objectParticle(m.name)} 복원했어요')),
+      );
     }
   }
 
@@ -86,7 +87,7 @@ class TrashScreen extends StatelessWidget {
     final ok = await _confirm(
       context,
       title: '영구 삭제',
-      message: '"${m.name}"을(를) 완전히 삭제할까요?\n복원할 수 없어요.',
+      message: '"${m.name}"${objectParticle(m.name)} 완전히 삭제할까요?\n복원할 수 없어요.',
       confirmLabel: '삭제',
     );
     if (ok) await m.delete();
