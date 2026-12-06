@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -247,11 +248,32 @@ class NotificationService {
         await android.requestNotificationsPermission();
         await refreshPermission();
         if (enabled.value == true) return NotificationEnableResult.granted;
+        // 안드로이드 13+ 에서 두 번 거절하면 권한 창이 다시 뜨지 않는다 —
+        // 이 앱의 알림 설정 화면을 연다. (T-261206-102)
+        if (await _openAndroidNotificationSettings()) {
+          return NotificationEnableResult.openedSettings;
+        }
       }
     } catch (e, st) {
       debugPrint('[NotificationService.requestEnable] failed: $e\n$st');
     }
     return NotificationEnableResult.needsManual;
+  }
+
+  /// MainActivity.kt 와 짝인 채널. (T-261206-102)
+  static const _appSettingsChannel = MethodChannel('yakmukja/app_settings');
+
+  /// 안드로이드 앱 알림 설정 화면을 연다. 열지 못하면(채널 없음·기기 오류 포함) false.
+  static Future<bool> _openAndroidNotificationSettings() async {
+    try {
+      return await _appSettingsChannel.invokeMethod<bool>(
+            'openNotificationSettings',
+          ) ??
+          false;
+    } catch (e, st) {
+      debugPrint('[NotificationService.appSettings] failed: $e\n$st');
+      return false;
+    }
   }
 
   static Future<void> _init() async {
