@@ -38,30 +38,51 @@ class IapService {
   /// 광고 제거 여부. ValueListenableBuilder 로 구독해 구매 즉시 UI 반영.
   static final ValueNotifier<bool> adsRemoved = ValueNotifier<bool>(false);
 
-  static final InAppPurchase _iap = InAppPurchase.instance;
+  static InAppPurchase? _iapOverride;
+  static InAppPurchase get _iap => _iapOverride ?? InAppPurchase.instance;
   static StreamSubscription<List<PurchaseDetails>>? _sub;
 
+  /// 시험에서 가짜 스토어를 꽂는 자리. null 이면 실제 [InAppPurchase.instance].
+  @visibleForTesting
+  static void debugSetIap(InAppPurchase? iap) => _iapOverride = iap;
+
+  /// 시험 사이 정적 상태(구독·가짜 스토어·광고 제거 값)를 처음으로 되돌린다.
+  @visibleForTesting
+  static void resetForTest() {
+    dispose();
+    _iapOverride = null;
+    adsRemoved.value = false;
+  }
+
   /// 앱 시작 시 1회 호출. persist 값 복원 + 구매 스트림 구독 + 기존 구매 복원.
+  /// 구독은 스토어 연결 확인보다 먼저 한다 — 켤 때 연결이 안 돼도 같은 실행 안에서
+  /// 산 결과를 받아야 광고가 사라지고 구매가 마무리된다(T-261206-101).
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     adsRemoved.value = prefs.getBool(_prefsKey) ?? false;
 
+    _ensureListening();
+
     final available = await _iap.isAvailable();
     if (!available) return;
 
+    // 기기 변경/재설치 시 광고 제거 상태 유지 (비소모성이라 복원 가능).
+    await _iap.restorePurchases();
+  }
+
+  /// 구매 결과 스트림 구독을 한 번만 만든다.
+  static void _ensureListening() {
     _sub ??= _iap.purchaseStream.listen(
       _onPurchaseUpdated,
       onError: (Object e) => debugPrint('[IapService] stream error: $e'),
     );
-
-    // 기기 변경/재설치 시 광고 제거 상태 유지 (비소모성이라 복원 가능).
-    await _iap.restorePurchases();
   }
 
   /// 구매 복원. 기기 변경/재설치 후 사용자가 직접 호출할 수 있는 public 래퍼.
   /// 스토어 연결에 성공해 복원을 요청했으면 true(실제 복원 결과는 스트림으로 도착),
   /// 스토어 자체에 연결 못 하면 false.
   static Future<bool> restorePurchases() async {
+    _ensureListening();
     if (!await _iap.isAvailable()) return false;
     await _iap.restorePurchases();
     return true;
@@ -70,6 +91,7 @@ class IapService {
   /// 광고 제거 구매 시작. 동기적으로 판별 가능한 결과를 [IapResult] 로 반환해
   /// UI 가 실패 사유를 안내할 수 있게 한다.
   static Future<IapResult> buyRemoveAds() async {
+    _ensureListening();
     if (adsRemoved.value) return IapResult.alreadyOwned;
     if (!await _iap.isAvailable()) return IapResult.unavailable;
 
