@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'purchase_restore.dart';
+
 /// 광고 제거 구매 시도 결과. UI 가 적절한 안내를 띄울 수 있도록 동기적으로 판별되는
 /// 상태만 구분한다. 실제 구매 성공은 비동기 스트림([_onPurchaseUpdated])으로 도착해
 /// [IapService.adsRemoved] 를 반응형으로 갱신하므로 여기서는 [started] 까지만 본다.
@@ -79,13 +81,16 @@ class IapService {
   }
 
   /// 구매 복원. 기기 변경/재설치 후 사용자가 직접 호출할 수 있는 public 래퍼.
-  /// 스토어 연결에 성공해 복원을 요청했으면 true(실제 복원 결과는 스트림으로 도착),
-  /// 스토어 자체에 연결 못 하면 false.
-  static Future<bool> restorePurchases() async {
+  /// 복원을 요청한 뒤 결과까지 기다려 [RestoreResult] 4갈래 중 하나를 돌려준다
+  /// (T-261206-115). 광고 제거 반영은 여전히 [_onPurchaseUpdated] 가 한다.
+  static Future<RestoreResult> restorePurchases() async {
     _ensureListening();
-    if (!await _iap.isAvailable()) return false;
-    await _iap.restorePurchases();
-    return true;
+    return restorePurchase(
+      productId: removeAdsProductId,
+      purchases: _iap.purchaseStream,
+      isAvailable: _iap.isAvailable,
+      requestRestore: _iap.restorePurchases,
+    );
   }
 
   /// 광고 제거 구매 시작. 동기적으로 판별 가능한 결과를 [IapResult] 로 반환해

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yakmukja/services/iap_service.dart';
+import 'package:yakmukja/services/purchase_restore.dart';
 
 /// isAvailable·purchaseStream·restorePurchases·completePurchase·queryProductDetails 만
 /// 흉내 내는 가짜 스토어. 나머지 멤버는 부르면 noSuchMethod 로 실패한다.
@@ -125,8 +126,8 @@ void main() {
     final fake = _FakeIap(available: true);
     IapService.debugSetIap(fake);
 
-    expect(await IapService.restorePurchases(), isTrue);
-    expect(await IapService.restorePurchases(), isTrue);
+    expect(await IapService.restorePurchases(), RestoreResult.noPurchases);
+    expect(await IapService.restorePurchases(), RestoreResult.noPurchases);
     expect(await IapService.buyRemoveAds(), IapResult.productNotFound);
     expect(await IapService.buyRemoveAds(), IapResult.productNotFound);
 
