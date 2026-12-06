@@ -10,6 +10,7 @@ import 'models/medicine.dart';
 import 'screens/splash_screen.dart';
 import 'services/ads_service.dart';
 import 'services/iap_service.dart';
+import 'services/local_store_recovery.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
 
@@ -45,7 +46,9 @@ Future<void> _initLocalStore() async {
   try {
     await Hive.openBox<Medicine>(medicineBoxName);
   } catch (e, st) {
-    debugPrint('[main] openBox failed, deleting corrupted box: $e\n$st');
+    final preserved = await preserveCorruptBoxInAppDocuments(medicineBoxName);
+    debugPrint('[main] openBox failed, preserved box (${preserved?.path}) '
+        'then starting fresh: $e\n$st');
     await Hive.deleteBoxFromDisk(medicineBoxName);
     await Hive.openBox<Medicine>(medicineBoxName);
   }
