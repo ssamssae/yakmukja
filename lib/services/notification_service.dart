@@ -698,6 +698,7 @@ class NotificationService {
     final List<DoseSlot> plan;
     final List<FollowUp> followUps;
     final bool Function(FollowUp) isTaken;
+    final bool Function(_DoseSnooze) isSnoozeTaken;
     try {
       // 약 목록은 부른 순간의 것으로 굳힌다.
       final now = clock();
@@ -710,6 +711,7 @@ class NotificationService {
           ? 0
           : (free < _followUpMax ? free : _followUpMax);
       isTaken = _takenCheck(medicines);
+      isSnoozeTaken = _snoozeTakenCheck(medicines);
       _lastSyncDay = DateTime(now.year, now.month, now.day);
     } catch (e, st) {
       debugPrint('[NotificationService.syncAll] plan failed: $e\n$st');
@@ -719,7 +721,7 @@ class NotificationService {
     Future<void> apply() async {
       // 더 새 요청이 뒤에 줄 서 있으면 그쪽이 맞춘다.
       if (generation != _syncGeneration) return;
-      await _applyIfReady(plan, followUps, isTaken);
+      await _applyIfReady(plan, followUps, isTaken, isSnoozeTaken);
     }
 
     // 한 번에 하나씩: 앞선 맞추기가 끝난 뒤에 건다.
@@ -748,6 +750,7 @@ class NotificationService {
     List<DoseSlot> plan,
     List<FollowUp> followUps,
     bool Function(FollowUp) isTaken,
+    bool Function(_DoseSnooze) isSnoozeTaken,
   ) async {
     try {
       final ready = _initFuture;
@@ -817,7 +820,7 @@ class NotificationService {
         );
       }
     }
-    await _restoreSnoozes();
+    await _restoreSnoozes(isSnoozeTaken);
     // 체크하지 않은 약 시각의 자동 다시 알림. (T-261202-110)
     await _replaceFollowUps(followUps, isTaken);
   }
@@ -834,13 +837,41 @@ class NotificationService {
     };
   }
 
+  /// 미룬 알림의 약 시각에 먹을 약이 모두 체크됐는가(그 시각 약이 모두 휴지통에 갔거나
+  /// 시각이 바뀌어 없어진 것 포함). 부를 때의 기록을 본다. (T-261206-106)
+  /// - 복용일 = 울릴 시각 이전(같은 시각 포함)으로 가장 가까운 그 시:분의 날짜.
+  ///   울릴 시각의 시:분이 약 시:분보다 이르면 전날이다(밤 11시 약을 미뤄 자정을 넘김) —
+  ///   [_markDoseTaken] 과 같은 규칙.
+  /// - payload 를 못 풀면 「다 먹음」으로 보지 않는다(건드리지 않는다).
+  static bool Function(_DoseSnooze) _snoozeTakenCheck(
+    Iterable<Medicine> medicines,
+  ) {
+    final alive = [
+      for (final medicine in medicines)
+        if (medicine.deletedAt == null) medicine,
+    ];
+    return (snooze) {
+      final dose = _parseDosePayload(snooze.payload);
+      if (dose == null) return false;
+      final minuteOfDay = dose.$1 * 60 + dose.$2;
+      final at = snooze.at;
+      final doseDay = at.hour * 60 + at.minute < minuteOfDay
+          ? DateTime(at.year, at.month, at.day - 1)
+          : DateTime(at.year, at.month, at.day);
+      return (_untakenCounts(alive, doseDay)[minuteOfDay] ?? 0) == 0;
+    };
+  }
+
   /// 맞추기가 대기 알림을 모두 지운 뒤, 아직 안 지난 「10분 뒤 다시」만 다시 건다.
-  static Future<void> _restoreSnoozes() async {
+  /// 그 약 시각을 다 먹은([isTaken]) 것은 다시 걸지 않고 목록에서 뺀다. (T-261206-106)
+  static Future<void> _restoreSnoozes(
+    bool Function(_DoseSnooze) isTaken,
+  ) async {
     // 목록 읽기는 _init 에서 끝냈다. 여기서 새 저장소 퓨처를 기다리지 않는다.
     if (!_snoozesReady) return;
     final now = clock();
     final before = _snoozes.length;
-    _snoozes.removeWhere((item) => !item.at.isAfter(now));
+    _snoozes.removeWhere((item) => !item.at.isAfter(now) || isTaken(item));
     if (_snoozes.length != before) _persistSnoozes();
     for (final item in List<_DoseSnooze>.of(_snoozes)) {
       try {
@@ -855,6 +886,7 @@ class NotificationService {
 
   /// 약을 체크하거나 체크를 풀었을 때 부른다. 체크한 약 시각의 자동 다시 알림을
   /// 지우고(이미 떠 있는 것도), 체크를 풀었으면 다시 건다. (T-261202-110)
+  /// 그 약 시각을 다 먹었으면 「10분/30분 뒤 다시」로 미룬 알림도 지운다. (T-261206-106)
   /// 맞추기와 같은 줄에 선다. 앱을 켤 때 약 목록을 받은 적이 없으면 아무것도 하지 않는다.
   static Future<void> refreshFollowUps() {
     final medicines = _medicines;
@@ -873,6 +905,23 @@ class NotificationService {
         if (!_initialized) return;
         // 계획은 차례가 왔을 때의 기록으로 잡는다.
         final list = medicines().toList();
+        // 그 약 시각을 다 먹은(체크·삭제) 미룬 알림을 지운다. 못 지운 것은 목록에
+        // 남겨 다음에 다시 지운다. (T-261206-106)
+        final isSnoozeTaken = _snoozeTakenCheck(list);
+        var snoozesChanged = false;
+        for (final snooze in List<_DoseSnooze>.of(_snoozes)) {
+          if (!isSnoozeTaken(snooze)) continue;
+          try {
+            await _plugin.cancel(id: snooze.id);
+            _snoozes.remove(snooze);
+            snoozesChanged = true;
+          } catch (e, st) {
+            debugPrint(
+              '[NotificationService.followUp] snooze cancel ${snooze.id} failed: $e\n$st',
+            );
+          }
+        }
+        if (snoozesChanged) _persistSnoozes();
         final followUps = planFollowUps(
           list,
           now: clock(),
