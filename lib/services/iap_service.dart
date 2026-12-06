@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'purchase_entitlement.dart';
 import 'purchase_restore.dart';
 
 /// 광고 제거 구매 시도 결과. UI 가 적절한 안내를 띄울 수 있도록 동기적으로 판별되는
@@ -133,6 +134,12 @@ class IapService {
       switch (purchase.status) {
         case PurchaseStatus.purchased:
         case PurchaseStatus.restored:
+          if (!grantsRemoveAds(purchase)) {
+            // 안드로이드 결제 대기 구매 — 돈을 내기 전이라 광고를 지우지 않는다.
+            // 구글은 대기 구매 확인(acknowledge)을 받지 않으므로 completePurchase 도
+            // 부르지 않는다. 결제가 끝나면 purchased 로 다시 온다 (T-261206-139).
+            continue;
+          }
           await _setRemoved(true);
           break;
         case PurchaseStatus.error:
