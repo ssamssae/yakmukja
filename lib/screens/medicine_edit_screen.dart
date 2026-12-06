@@ -7,6 +7,7 @@ import 'package:hive_ce/hive.dart';
 
 import '../main.dart';
 import '../models/medicine.dart';
+import '../models/today_record_carry.dart';
 import '../services/notification_service.dart';
 import '../theme/renewal_theme.dart';
 
@@ -517,6 +518,13 @@ class _MedicineEditScreenState extends State<MedicineEditScreen> {
         );
         await box.add(medicine);
       } else {
+        // 시간을 고치면 오늘 먹음 체크를 새 시각으로 옮긴다. (T-261206-105)
+        existing.takenRecords = carryTodayRecords(
+          takenRecords: existing.takenRecords,
+          oldTimes: existing.times,
+          newTimes: _times,
+          today: DateTime.now(),
+        );
         existing
           ..name = _nameCtrl.text.trim()
           ..dosage = _dosage ?? ''
