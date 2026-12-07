@@ -48,6 +48,21 @@ class FakeNotificationCenter {
   /// 이 id 의 예약은 기기가 거절한다.
   final failScheduleIds = <int>{};
 
+  /// true 면 안드로이드에서 정확한 알람 권한이 없다.
+  /// exact 모드 예약은 `exact_alarms_not_permitted` 를 던진다. 기본은 꺼짐.
+  /// (T-261208-015)
+  bool exactAlarmsDenied = false;
+
+  /// `zonedSchedule` 호출. 거절된 시도도 남긴다.
+  final zonedScheduleCalls = <({int id, String? mode, String payload})>[];
+
+  /// 플러그인이 정확한 알람 권한을 확인하는 모드 이름.
+  static const _exactScheduleModes = <String>{
+    'alarmClock',
+    'exact',
+    'exactAllowWhileIdle',
+  };
+
   /// true 면 기기 시간대를 읽지 못한다 → 알림 준비가 실패한다.
   bool timezoneFails = false;
 
@@ -178,10 +193,27 @@ class FakeNotificationCenter {
           return enabled;
         case 'zonedSchedule':
           final id = args['id'] as int;
+          final specifics = args['platformSpecifics'];
+          final rawMode = specifics is Map ? specifics['scheduleMode'] : null;
+          final mode = rawMode is String ? rawMode : null;
+          zonedScheduleCalls.add((
+            id: id,
+            mode: mode,
+            payload: args['payload'] as String? ?? '',
+          ));
           // iOS 는 알림 권한이 없으면 예약 자체가 실패한다
           // (UNErrorCodeNotificationsNotAllowed). 안드로이드는 예약은 되고 표시만 안 된다.
           if (!enabled && _platform == TargetPlatform.iOS) {
             throw PlatformException(code: 'notifications_not_allowed');
+          }
+          // 안드로이드 12+ 에서 정확한 알람 권한이 없으면 플러그인이 이 코드로 거절한다.
+          if (exactAlarmsDenied &&
+              _platform == TargetPlatform.android &&
+              _exactScheduleModes.contains(mode)) {
+            throw PlatformException(
+              code: 'exact_alarms_not_permitted',
+              message: 'Exact alarms are not permitted',
+            );
           }
           if (failScheduleIds.contains(id)) {
             throw PlatformException(code: 'schedule_failed');
@@ -191,7 +223,6 @@ class FakeNotificationCenter {
           final match = args['matchDateTimeComponents'];
           final daily = match == DateTimeComponents.time.index;
           final weekly = match == DateTimeComponents.dayOfWeekAndTime.index;
-          final specifics = args['platformSpecifics'];
           (isFollowUpId(id) ? followUps : pending)[id] = FakeAlarm(
             minuteOfDay: at.hour * 60 + at.minute,
             weekday: daily ? 0 : at.weekday,
