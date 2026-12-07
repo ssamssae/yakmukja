@@ -1106,7 +1106,9 @@ class NotificationService {
         _markDoseTaken(
           dose.$1,
           dose.$2,
-          doseDay: _followUpDoseDay(response.id, dose.$1, dose.$2),
+          doseDay:
+              _followUpDoseDay(response.id, dose.$1, dose.$2) ??
+              _slotDoseDay(response.id, dose.$1, dose.$2),
         );
       case _snoozeActionId:
         await _snoozeDose(dose.$1, dose.$2);
@@ -1153,6 +1155,35 @@ class NotificationService {
         count: 1,
       );
       if (followUp.id == id) return day;
+    }
+    return null;
+  }
+
+  /// 1회 알림·요일 알림 id 에서 어제·오늘 중 그 알림의 날을 푼다. (T-261208-014)
+  /// 매일 알림(요일칸 0)은 날마다 id 가 같아 가리지 않고 null.
+  /// 어제·오늘 어느 쪽과도 안 맞으면 null — 그러면 지금 시각 규칙으로 떨어진다.
+  /// id 는 [DoseSlot.id] 와 맞춰 본다.
+  static DateTime? _slotDoseDay(int? id, int hour, int minute) {
+    if (id == null) return null;
+    final now = clock();
+    for (var back = 1; back >= 0; back--) {
+      final day = DateTime(now.year, now.month, now.day - back);
+      final once = DoseSlot(
+        hour: hour,
+        minute: minute,
+        weekday: day.weekday,
+        count: 1,
+        date: day,
+      );
+      if (once.id == id) return day;
+      // 요일칸은 1~7. 0(매일)은 어제·오늘이 같은 id 라 넣지 않는다.
+      final weekly = DoseSlot(
+        hour: hour,
+        minute: minute,
+        weekday: day.weekday,
+        count: 1,
+      );
+      if (weekly.id == id) return day;
     }
     return null;
   }

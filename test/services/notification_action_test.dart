@@ -307,6 +307,131 @@ void main() {
     expect(NotificationService.lateDoseRecorded.value, isNull);
   });
 
+  test('끝나는 날이 있는 약의 어제 1회 알림을 오늘 약 시각 뒤에 누르면 어제 기록으로 남긴다', () async {
+    await box.add(med('항생제', 8, 0, endDate: DateTime(2099, 6, 20)));
+    await boot(TargetPlatform.iOS, at(9, 30));
+
+    final yesterday = DateTime(day.year, day.month, day.day - 1);
+    final id = DoseSlot(
+      hour: 8,
+      minute: 0,
+      weekday: yesterday.weekday,
+      count: 1,
+      date: yesterday,
+    ).id;
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+      id: id,
+    );
+    await NotificationService.settleForTest();
+
+    expect(box.values.single.takenRecords, [yesterdayRecord(8, 0)]);
+    final late = NotificationService.lateDoseRecorded.value;
+    expect(late, isNotNull);
+    expect(late!.isYesterday, isTrue);
+    expect((late.hour, late.minute), (8, 0));
+  });
+
+  test('월요일만 먹는 약의 월요일 알림을 화요일 약 시각 뒤에 누르면 월요일 기록으로 남긴다', () async {
+    await box.add(med('월요약', 8, 0, weekdays: [DateTime.monday]));
+    final tuesday = DateTime(day.year, day.month, day.day + 1, 9, 30);
+    await boot(TargetPlatform.iOS, tuesday);
+
+    final id = const DoseSlot(
+      hour: 8,
+      minute: 0,
+      weekday: DateTime.monday,
+      count: 1,
+    ).id;
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+      id: id,
+    );
+    await NotificationService.settleForTest();
+
+    // day(2099-06-15)는 월요일이다. 화요일에 눌러도 월요일 기록이다.
+    expect(box.values.single.takenRecords, [record(8, 0)]);
+    final late = NotificationService.lateDoseRecorded.value;
+    expect(late, isNotNull);
+    expect(late!.isYesterday, isTrue);
+    expect((late.hour, late.minute), (8, 0));
+  });
+
+  test('매일 약의 「먹었어요」는 같은 알림 id 로 약 시각 뒤에 오늘 기록으로 남긴다', () async {
+    await box.add(med('혈압약', 8, 0));
+    await boot(TargetPlatform.iOS, at(9, 30));
+
+    final id = const DoseSlot(hour: 8, minute: 0, weekday: 0, count: 1).id;
+    expect(center.pending.containsKey(id), isTrue);
+
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+      id: id,
+    );
+    await NotificationService.settleForTest();
+
+    expect(box.values.single.takenRecords, [record(8, 0)]);
+    expect(NotificationService.lateDoseRecorded.value, isNull);
+  });
+
+  test('어제·오늘과 안 맞는 1회 알림 id 는 지금 규칙으로 떨어지고 지난 날을 지어내지 않는다', () async {
+    final old = DateTime(day.year, day.month, day.day - 3);
+    await box.add(med('매일약', 8, 0));
+    await box.add(med('끝난약', 8, 0, endDate: old));
+    await boot(TargetPlatform.iOS, at(9, 30));
+
+    final id = DoseSlot(
+      hour: 8,
+      minute: 0,
+      weekday: old.weekday,
+      count: 1,
+      date: old,
+    ).id;
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+      id: id,
+    );
+    await NotificationService.settleForTest();
+
+    Medicine named(String name) => box.values.firstWhere((m) => m.name == name);
+    expect(named('매일약').takenRecords, [record(8, 0)]);
+    expect(named('끝난약').takenRecords, isEmpty);
+    expect(NotificationService.lateDoseRecorded.value, isNull);
+  });
+
+  test('어제·오늘과 안 맞는 요일 알림 id 는 지금 규칙으로 떨어지고 그 요일 기록을 지어내지 않는다', () async {
+    await box.add(med('매일약', 8, 0));
+    await box.add(med('금요약', 8, 0, weekdays: [DateTime.friday]));
+    await boot(TargetPlatform.iOS, at(9, 30));
+
+    final id = const DoseSlot(
+      hour: 8,
+      minute: 0,
+      weekday: DateTime.friday,
+      count: 1,
+    ).id;
+    await center.deliverResponse(
+      notificationResponseType: 1,
+      actionId: 'take',
+      payload: 'dose:08:00',
+      id: id,
+    );
+    await NotificationService.settleForTest();
+
+    Medicine named(String name) => box.values.firstWhere((m) => m.name == name);
+    expect(named('매일약').takenRecords, [record(8, 0)]);
+    expect(named('금요약').takenRecords, isEmpty);
+    expect(NotificationService.lateDoseRecorded.value, isNull);
+  });
+
   test('「30분 뒤 다시」는 30분 뒤 1회 알림이다', () async {
     await box.add(med('혈압약', 8, 0));
     await boot(TargetPlatform.android, at(8, 0));
