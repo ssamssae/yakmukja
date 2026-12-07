@@ -745,6 +745,42 @@ class NotificationService {
     await syncAll(medicines());
   }
 
+  /// 정확한 알람 권한이 없을 때만 덜 정확한 예약으로 한 번 더 건다.
+  /// 플러그인이 던지는 코드는 `exact_alarms_not_permitted`. 다른 예외는 그대로 올린다.
+  /// (T-261208-015)
+  static const _exactAlarmsNotPermitted = 'exact_alarms_not_permitted';
+
+  static Future<void> _zonedScheduleWithFallback({
+    required int id,
+    String? title,
+    String? body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    String? payload,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async {
+    Future<void> schedule(AndroidScheduleMode mode) {
+      return _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: notificationDetails,
+        androidScheduleMode: mode,
+        payload: payload,
+        matchDateTimeComponents: matchDateTimeComponents,
+      );
+    }
+
+    try {
+      await schedule(androidScheduleMode);
+    } on PlatformException catch (error) {
+      if (error.code != _exactAlarmsNotPermitted) rethrow;
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
   /// 예외를 던지지 않는다 — 던지면 뒤에 줄 선 맞추기가 모두 같은 예외로 끝난다.
   static Future<void> _applyIfReady(
     List<DoseSlot> plan,
@@ -773,7 +809,7 @@ class NotificationService {
       if (date != null) {
         // 끝나는 날이 있는 약 — 그 날짜에 한 번만 울린다. (T-261110-042)
         try {
-          await _plugin.zonedSchedule(
+          await _zonedScheduleWithFallback(
             id: slot.id,
             title: '약먹자 💊',
             body: slot.body,
@@ -799,7 +835,7 @@ class NotificationService {
       }
       final daily = slot.weekday == 0;
       try {
-        await _plugin.zonedSchedule(
+        await _zonedScheduleWithFallback(
           id: slot.id,
           title: '약먹자 💊',
           body: slot.body,
@@ -977,7 +1013,7 @@ class NotificationService {
       final at = followUp.at;
       try {
         // 같은 id 로 다시 걸면 바뀐 개수(일부만 체크)로 덮어쓴다.
-        await _plugin.zonedSchedule(
+        await _zonedScheduleWithFallback(
           id: followUp.id,
           title: '약먹자 💊',
           body: followUp.body,
@@ -1289,7 +1325,7 @@ class NotificationService {
   static Future<void> _scheduleSnooze(_DoseSnooze snooze) async {
     final at = snooze.at;
     assert(snooze.id >= 0 && snooze.id < _maxNotificationId);
-    await _plugin.zonedSchedule(
+    await _zonedScheduleWithFallback(
       id: snooze.id,
       title: '약먹자 💊',
       body: snooze.body,
